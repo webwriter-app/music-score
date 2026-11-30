@@ -1,6 +1,6 @@
 <!-- webwriter:metadata:start -->
-# Music Score (`@webwriter/music-score@1.1.2`)
-[License: MIT](LICENSE) · Version 1.1.2 · `npm install @webwriter/music-score`
+# Music Score (`@webwriter/music-score@1.2.0`)
+[License: MIT](LICENSE) · Version 1.2.0 · `npm install @webwriter/music-score`
 
 Import, edit, and play scores in a WebWriter document.
 <!-- webwriter:metadata:end -->
