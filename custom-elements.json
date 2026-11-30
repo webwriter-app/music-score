@@ -8,15 +8,29 @@
       "declarations": [
         {
           "kind": "class",
-          "description": "Create, import and play scores. A score is stored as alphaTab JSON in a\n`<script type=\"application/json\" slot=\"data\" data-music-score>` child; without it the widget starts with a blank score.\nMusicXML files (`.musicxml`, `.xml`, `.mxl`, up to 8 MiB) are imported through the `importMusicXML` action.\n\nMusic Score bundles alphaTab 1.9.0 under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/).\nThe bundled JavaScript keeps the upstream copyright and license notices. `scripts/alphatab.mjs` reproduces the changes\napplied to the pinned release (https://github.com/CoderLine/alphaTab/releases/tag/v1.9.0).",
+          "description": "Engraved sheet music that readers play back with instrument sounds and, unless `no-reader-editing` is set, edit in\nplace: a melody to sing or play, a passage to analyze, a guitar riff, a drum groove or a jianpu tune. It has no\nanswer key and publishes no value. The score is one child\n`<script type=\"application/xml\" slot=\"data\" data-music-score>` holding a MusicXML 4.0 `score-partwise` document\n(what the widget reads well is in the authoring guide); without it the widget shows one empty 4/4 bar. `type` only\nchanges how the same score is drawn. Authors can also import a MusicXML file (`.musicxml`, `.xml`, `.mxl`, up to\n8 MiB), which replaces the whole score, and export the score as MIDI or Guitar Pro 7.",
           "name": "WebwriterMusicScore",
+          "cssProperties": [
+            {
+              "description": "Text color of the controls and the status line (default: inherited).",
+              "name": "--ww-text-color"
+            },
+            {
+              "description": "Font of the controls and the status line (default: system-ui).",
+              "name": "--ww-font-family"
+            },
+            {
+              "description": "Color of the selection, the playback cursor and the focus ring; it is drawn on white, so give it enough contrast.",
+              "name": "--ww-theme-accent-1"
+            }
+          ],
           "cssParts": [
             {
               "description": "The paper the score is engraved on (a white sheet with black ink).",
               "name": "sheet"
             },
             {
-              "description": "The status line that reports an unreadable score or a notation change. Theme: the interface follows `--ww-text-color` and `--ww-font-family` of the document. The selection, the playback cursor and the focus ring use `--ww-theme-accent-1` (give it enough contrast on white). The engraving fonts stay fixed, because alphaTab measures the score with them. Files: MusicXML (`.musicxml`, `.xml`, `.mxl`) can be imported through `convertFrom`; the whole file is parsed before the score is replaced. The score exports as a MIDI file (`audio/midi`: notes, tempo, instruments and repeats; engraving, lyrics and text are dropped) and as a Guitar Pro 7 file (`.gp`). alphaTab has no MusicXML writer, so MusicXML is import only. There are no signals: nothing in this widget has a value that another widget could use. Keyboard: when score editing is available, every note, rest, beat and score text is a tab stop. Enter or Space selects it, arrow keys move, and typing opens the entry field. Touch: tap selects, a drag moves a note or changes its pitch. Print: the score prints without controls.",
+              "description": "The status line that reports an unreadable score or a notation change.",
               "name": "notice"
             }
           ],
@@ -28,7 +42,8 @@
                 "text": "object"
               },
               "static": true,
-              "default": "{ \".musicxml\": \"importScoreFile\", \".mxl\": \"importScoreFile\", \".xml\": \"importScoreFile\" }"
+              "default": "{ \".musicxml\": \"importScoreFile\", \".mxl\": \"importScoreFile\", \".xml\": \"importScoreFile\" }",
+              "description": "File types WebWriter can turn into this widget, mapped to the method that reads them (MusicXML only)."
             },
             {
               "kind": "field",
@@ -37,17 +52,13 @@
                 "text": "object"
               },
               "static": true,
-              "default": "{ \"audio/midi\": \"exportMidiFile\", \".gp\": \"exportGuitarProFile\" }"
-            },
-            {
-              "kind": "field",
-              "name": "#permissions",
-              "privacy": "private",
-              "default": "new PermissionsCore(this)"
+              "default": "{ \"audio/midi\": \"exportMidiFile\", \".gp\": \"exportGuitarProFile\" }",
+              "description": "File types WebWriter can export this widget as, mapped to the method that writes them (MIDI and Guitar Pro 7)."
             },
             {
               "kind": "field",
               "name": "options",
+              "description": "The side-panel controls WebWriter shows for this widget: `type`, `size` and reader editing, labeled in the widget's language.",
               "readonly": true
             },
             {
@@ -56,11 +67,12 @@
               "type": {
                 "text": "boolean"
               },
-              "description": "Whether readers can edit this score. Defaults to true."
+              "description": "Whether readers can edit this score (default true). The inverse of the `no-reader-editing` attribute, which setting it toggles."
             },
             {
               "kind": "field",
               "name": "actions",
+              "description": "The toolbar action WebWriter offers: `importMusicXML`, a file picker for `.musicxml`, `.xml` and `.mxl`.",
               "readonly": true
             },
             {
@@ -69,76 +81,17 @@
               "type": {
                 "text": "string"
               },
+              "description": "The notation in effect: the `type` attribute when it is a known value, otherwise \"standard\". Read-only: set the attribute to change it.",
               "readonly": true
             },
             {
               "kind": "field",
               "name": "size",
               "type": {
-                "text": "keyof typeof scoreScales"
+                "text": "\"compact\" | \"normal\" | \"spacious\""
               },
+              "description": "The scale in effect: the `size` attribute when it is a known value, otherwise \"normal\". Read-only: set the attribute to change it.",
               "readonly": true
-            },
-            {
-              "kind": "field",
-              "name": "#ui",
-              "privacy": "private",
-              "type": {
-                "text": "Ui"
-              },
-              "default": "Object.fromEntries(Array.from(shadow.querySelectorAll(\"[id]\"), node => [node.id, node])) as unknown"
-            },
-            {
-              "kind": "field",
-              "name": "#session",
-              "privacy": "private",
-              "type": {
-                "text": "ScoreSession"
-              },
-              "default": "new ScoreSession(this, ui, { get type() { return element.type }, get size() { return element.size }, get editing() { return element.allowReaderEditing || permissions.editing }, updateControls: () => this.#updateControls(), sync: keepSelection => this.#sync(keepSelection), writeScore: (text, keepSelection) => this.#writeScore(text, keepSelection), dataBlock: () => this.#dataBlock(), labelsBlock: () => this.#labelsBlock(), })"
-            },
-            {
-              "kind": "field",
-              "name": "#focusListeners",
-              "privacy": "private",
-              "type": {
-                "text": "AbortController | null"
-              },
-              "default": "null"
-            },
-            {
-              "kind": "field",
-              "name": "#focusCheck",
-              "privacy": "private",
-              "type": {
-                "text": "ReturnType<typeof setTimeout> | undefined"
-              }
-            },
-            {
-              "kind": "field",
-              "name": "#importRequest",
-              "privacy": "private",
-              "type": {
-                "text": "number"
-              },
-              "default": "0"
-            },
-            {
-              "kind": "field",
-              "name": "#observer",
-              "privacy": "private",
-              "default": "new MutationObserver(() => this.#sync())"
-            },
-            {
-              "kind": "field",
-              "name": "#languageObserver",
-              "privacy": "private",
-              "default": "new MutationObserver(() => this.#refreshLanguage())"
-            },
-            {
-              "kind": "method",
-              "name": "#refreshLanguage",
-              "privacy": "private"
             },
             {
               "kind": "method",
@@ -151,7 +104,8 @@
                     "text": "FocusOptions"
                   }
                 }
-              ]
+              ],
+              "description": "Focuses the first note or beat when score editing is available, else the play button once the score is ready, else the score surface."
             },
             {
               "kind": "method",
@@ -163,7 +117,8 @@
                     "text": "File[]"
                   }
                 }
-              ]
+              ],
+              "description": "Handler of the `importMusicXML` toolbar action: replaces the score with the first MusicXML file (at most 8 MiB).\nDoes nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice\nwhen the file cannot be read."
             },
             {
               "kind": "method",
@@ -176,105 +131,17 @@
                   }
                 }
               ],
-              "description": "Parses a whole MusicXML file first, then returns the function that replaces the score."
+              "description": "`convertFrom` handler for MusicXML (at most 8 MiB). Parses the whole file first and resolves to a function that\nreplaces the score, or to null without a file. Rejects with a localized message when the file cannot be read."
             },
             {
               "kind": "method",
-              "name": "exportMidiFile"
+              "name": "exportMidiFile",
+              "description": "`convertTo` handler for `audio/midi`: a standard MIDI file named after the score title, with notes, tempo,\ninstruments and repeats. Engraving, lyrics and text are lost. Null while no score is loaded."
             },
             {
               "kind": "method",
-              "name": "exportGuitarProFile"
-            },
-            {
-              "kind": "method",
-              "name": "#fileName",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "extension",
-                  "type": {
-                    "text": "string"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "#updateFocus",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "focused",
-                  "default": "this.matches(\":focus-within\") && this.ownerDocument.hasFocus()"
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "#dataBlock",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "Element | undefined"
-                }
-              }
-            },
-            {
-              "kind": "method",
-              "name": "#labelsBlock",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "Element | undefined"
-                }
-              }
-            },
-            {
-              "kind": "method",
-              "name": "#writeScore",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "text",
-                  "type": {
-                    "text": "string"
-                  }
-                },
-                {
-                  "name": "keepSelection",
-                  "default": "false"
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "#sync",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "keepSelection",
-                  "default": "false"
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "#renderScore",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "score",
-                  "type": {
-                    "text": "model.Score"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "#updateControls",
-              "privacy": "private"
+              "name": "exportGuitarProFile",
+              "description": "`convertTo` handler for `.gp`: a Guitar Pro 7 file named after the score title. Null while no score is loaded."
             },
             {
               "kind": "field",
@@ -287,45 +154,109 @@
               "name": "optionschange",
               "type": {
                 "text": "Event"
-              }
+              },
+              "description": "Bubbles when the interface language changes, so that the editor reloads the localized `options`."
             }
           ],
           "attributes": [
-            {
-              "name": "contenteditable"
-            },
             {
               "name": "lang",
               "type": {
                 "text": "string"
               },
-              "description": "Language of the interface. Defaults to the language of the document."
+              "description": "Language of the controls and instrument names, such as \"de\" or \"pt-BR\". Defaults to the nearest `lang` of an ancestor; the score content itself is not translated."
             },
             {
               "name": "type",
               "type": {
-                "text": "string"
+                "text": "\"standard\" | \"guitar-tab\" | \"drum-tab\" | \"jianpu\""
               },
-              "description": "Notation: \"standard\", \"guitar-tab\", \"drum-tab\" or \"jianpu\"."
+              "description": "\"standard\" staff notation, \"guitar-tab\" guitar tablature instead (stored strings and frets, or found for a six-string guitar in standard tuning), \"drum-tab\" tablature for percussion parts, \"jianpu\" numbered notation. Staves that cannot be shown so stay standard, and a notice says so.",
+              "default": "\"standard\""
             },
             {
               "name": "size",
               "type": {
-                "text": "string"
+                "text": "\"compact\" | \"normal\" | \"spacious\""
               },
-              "description": "Scale of the notation: \"compact\", \"normal\" or \"spacious\"."
+              "description": "Scale of the engraving: \"compact\" (70 %), \"normal\" (80 %, default) or \"spacious\" (100 %). Unknown values mean \"normal\".",
+              "default": "\"normal\""
             },
             {
               "name": "no-reader-editing",
               "type": {
                 "text": "boolean"
               },
-              "description": "Restrict score editing to authors. Readers can edit by default."
+              "description": "Present: readers can only view and play the score; only authors edit it. Absent (default): readers can also edit the notes on their page."
             }
           ],
           "superclass": {
             "name": "HTMLElement"
           },
+          "dataBlocks": [
+            {
+              "schema": "https://raw.githubusercontent.com/w3c/musicxml/v4.0/schema/musicxml.xsd",
+              "selector": "script[type=\"application/xml\"][slot=\"data\"][data-music-score]",
+              "description": "The score as MusicXML 4.0 `score-partwise` text. Older documents hold alphaTab JSON (`type=\"application/json\"`, `{\"format\":\"alphatab-1\",…}`) or mark the block `data-musical-score`; the widget still reads them and writes MusicXML into the same element on the next edit."
+            },
+            {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "https://cdn.jsdelivr.net/npm/@webwriter/music-score@1/schemas/score-labels.schema.json",
+                "title": "Music Score example labels",
+                "description": "Translations of the visible labels of an inserted example score. Each label in `labels` replaces the score's own text only while that text still equals the label in `source`. The widget removes this block when the score is first edited, after keeping the shown labels in the score.",
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "$ref": "#/$defs/labels",
+                    "description": "The labels as the score itself writes them."
+                  },
+                  "labels": {
+                    "$ref": "#/$defs/labels",
+                    "description": "The labels to show instead, usually in the document's language."
+                  }
+                },
+                "$defs": {
+                  "labels": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "description": "The title of the score (MusicXML work-title)."
+                      },
+                      "subTitle": {
+                        "type": "string",
+                        "description": "The subtitle of the score (MusicXML credit of type subtitle)."
+                      },
+                      "artist": {
+                        "type": "string",
+                        "description": "The composer (MusicXML creator of type composer)."
+                      },
+                      "tracks": {
+                        "type": "array",
+                        "description": "The parts of the score, in the order of the MusicXML part-list.",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "The name of the part (MusicXML part-name)."
+                            },
+                            "shortName": {
+                              "type": "string",
+                              "description": "The abbreviated name of the part (MusicXML part-abbreviation)."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "selector": "script[type=\"application/json\"][slot=\"data\"][data-music-score-labels]",
+              "description": "Translations of the title, subtitle, composer and part names of an inserted example, used by the snippets only. Removed on the first edit; leave it out of new content."
+            }
+          ],
           "tagName": "webwriter-music-score",
           "customElement": true
         },

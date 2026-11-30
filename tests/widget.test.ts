@@ -5,6 +5,7 @@ import { getMochaConfig } from "@webwriter/build/test"
 import practicePhrase from "../snippets/practice-phrase.html"
 import manifest from "../package.json"
 import phraseXml from "./fixtures/phrase.xml"
+import legacyPhrase from "./fixtures/legacy-practice-phrase.json"
 import { until } from "./helpers"
 
 // The built widget is loaded by URL, as it ships: the widget finds its worker, font and sound font relative to
@@ -14,6 +15,11 @@ await import(/* @vite-ignore */ new URL("../widgets/webwriter-music-score.js", i
 mocha.setup(getMochaConfig())
 
 const authored = practicePhrase.replace(/<script type="application\/json" class="snippet-localization">[\s\S]*$/, "")
+const musicXML = (text: string | null) => {
+  const xml = new DOMParser().parseFromString(text ?? "", "application/xml")
+  return xml.querySelector("parsererror") ? null : xml
+}
+const measures = (text: string | null) => musicXML(text)?.querySelectorAll("score-partwise > part:first-of-type > measure").length ?? 0
 
 describe("<webwriter-music-score>", function () {
   this.timeout(60000)
@@ -53,7 +59,7 @@ describe("<webwriter-music-score>", function () {
       const append = () => root.querySelector<HTMLButtonElement>('[data-kind="append"]')
       assert.isTrue(await until(() => !points().hidden && append()))
       const data = score.querySelector("script[data-music-score]")!
-      const measureCount = () => JSON.parse(data.textContent!).score.masterbars.length
+      const measureCount = () => measures(data.textContent)
       const before = measureCount()
       score.focus()
       append()!.click()
@@ -267,7 +273,9 @@ describe("<webwriter-music-score>", function () {
       const apply = await widget().importScoreFile(xml())
       assert.isNull(score.querySelector("script[data-music-score]"))
       apply!()
-      assert.match(block().textContent!, /^\{"format":"alphatab-1"/)
+      assert.strictEqual(block().getAttribute("type"), "application/xml")
+      assert.strictEqual(block().getAttribute("slot"), "data")
+      assert.strictEqual(musicXML(block().textContent)?.documentElement.localName, "score-partwise")
     })
     it("rejects a file that is not MusicXML without touching the score", async function () {
       await until(() => root.querySelector("#score svg"))
@@ -298,6 +306,26 @@ describe("<webwriter-music-score>", function () {
       await until(() => widget().exportMidiFile())
       const bytes = new Uint8Array(await widget().exportMidiFile()!.arrayBuffer())
       assert.isAbove(bytes.length, 60)
+    })
+  })
+
+  describe("documents from earlier versions", function () {
+    it("reads an alphaTab JSON block and writes MusicXML into the same element on the next edit", async function () {
+      const block = score.querySelector("script[data-music-score]") as HTMLScriptElement
+      block.type = "application/json"
+      block.textContent = JSON.stringify(legacyPhrase).replace(/</g, "\\u003c")
+      readMode()
+      const append = () => root.querySelector<HTMLButtonElement>('[data-kind="append"]')
+      assert.isTrue(await until(() => !points().hidden && append() && noteTargets().length > 0))
+      assert.strictEqual(block.type, "application/json", "reading does not convert")
+      score.focus()
+      append()!.click()
+      assert.isTrue(await until(() => block.type === "application/xml"))
+      assert.strictEqual(score.querySelector("script[data-music-score]"), block)
+      assert.strictEqual(block.getAttribute("slot"), "data")
+      assert.isTrue(block.hasAttribute("data-music-score"))
+      assert.strictEqual(measures(block.textContent), 3)
+      assert.isTrue(await until(() => root.querySelector("#score svg") && noteTargets().length > 0))
     })
   })
 

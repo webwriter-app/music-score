@@ -1,4 +1,6 @@
 import { Environment, Settings, exporter, io, midi, model } from "../assets/alphatab-core"
+import { separateDrumKits } from "./score-instruments"
+import { noteheadSymbols, writeMusicXML } from "./score-musicxml"
 import { configureBlankInstrument } from "./score-notation"
 
 const { Automation, Bar, Beat, Clef, Duration, DynamicValue, GraceType, JsonConverter, KeySignatureType, MasterBar,
@@ -39,15 +41,112 @@ function supportedRhythm(duration: model.Duration, dots: number): boolean {
     && durationTicks(duration, dots) % smallestRest === 0
 }
 
+// alphaTab's importer keeps text on one line with non-breaking spaces; the widget shows and edits plain text.
+function plainText(text: string): string {
+  return text.replaceAll("\u00a0", " ")
+}
+
 export function importMusicXML(bytes: Uint8Array): model.Score {
   if (bytes.length === 0 || bytes.length > maxFileBytes) throw new Error("Invalid MusicXML file size")
+  return readMusicXML(bytes)
+}
+
+// The size limit applies to imported files only: a stored score can grow past it through edits.
+function readMusicXML(bytes: Uint8Array): model.Score {
   const settings = new Settings()
   settings.importer.maxDecodingBufferSize = maxFileBytes
   const importer = Environment.buildImporters().find(candidate => candidate.name === "MusicXML")
   importer!.init(io.ByteBuffer.fromBuffer(bytes), settings)
   const score = importer!.readScore()
   if (!score.tracks.length || !score.masterBars.length) throw new Error("The MusicXML file has no score")
+  for (const field of ["title", "subTitle", "artist", "album", "words", "music", "copyright", "notices", "tab", "instructions"] as const) {
+    score[field] = plainText(score[field])
+  }
+  for (const track of score.tracks) {
+    track.name = plainText(track.name)
+    track.shortName = plainText(track.shortName)
+    for (const staff of track.staves) {
+      // MusicXML gives a tablature staff as many lines as strings. In alphaTab the tablature is a view of
+      // the staff, whose standard notation keeps five lines.
+      if (staff.stringTuning.tunings.length && !staff.isPercussion) staff.standardNotationLineCount = 5
+    }
+  }
+  const xml = parseXML(bytes)
+  restorePercussion(score, xml)
+  hideUnprintedTempos(score, xml)
+  separateDrumKits(score)
   return score
+}
+
+// The file as a document, for what alphaTab's importer drops. Compressed files (.mxl) are not read again.
+function parseXML(bytes: Uint8Array): Document | null {
+  if (typeof DOMParser === "undefined") return null
+  const text = new TextDecoder().decode(bytes)
+  if (!text.trimStart().startsWith("<")) return null
+  const xml = new DOMParser().parseFromString(text, "application/xml")
+  return xml.querySelector("parsererror") ? null : xml
+}
+
+// A tempo that the file does not print (a <sound> without a shown <metronome>) stays unprinted.
+function hideUnprintedTempos(score: model.Score, xml: Document | null) {
+  for (const part of xml?.querySelectorAll("score-partwise > part") ?? []) {
+    for (const [index, measure] of Array.from(part.querySelectorAll(":scope > measure")).entries()) {
+      for (const direction of measure.querySelectorAll(":scope > direction")) {
+        const tempo = Number.parseFloat(direction.querySelector(":scope > sound")?.getAttribute("tempo") ?? "")
+        const metronome = direction.querySelector(":scope > direction-type > metronome")
+        if (!(tempo > 0) || (metronome && metronome.getAttribute("print-object") !== "no")) continue
+        const automation = score.masterBars[index]?.tempoAutomations.find(automation => automation.value === tempo && automation.isVisible)
+        if (automation) automation.isVisible = false
+      }
+    }
+  }
+}
+
+// The <instrument-name> of each unpitched sound per part, by MIDI note, which alphaTab's importer drops.
+function percussionNames(xml: Document | null): Map<number, string>[] {
+  return Array.from(xml?.querySelectorAll("part-list > score-part") ?? [], part => {
+    const names = new Map<string, string>()
+    for (const instrument of part.querySelectorAll(":scope > score-instrument")) {
+      names.set(instrument.id, instrument.querySelector(":scope > instrument-name")?.textContent?.trim() ?? "")
+    }
+    const sounds = new Map<number, string>()
+    for (const instrument of part.querySelectorAll(":scope > midi-instrument")) {
+      const key = Number.parseInt(instrument.querySelector(":scope > midi-unpitched")?.textContent ?? "", 10) - 1
+      const name = names.get(instrument.id)
+      if (Number.isInteger(key) && name && !sounds.has(key)) sounds.set(key, name)
+    }
+    return sounds
+  })
+}
+
+// alphaTab's importer only draws the noteheads of unpitched notes that name one (<notehead>), as note styles.
+// Move them to the instrument articulation as alphaTab's own percussion data has them, with the sound's name.
+function restorePercussion(score: model.Score, xml: Document | null) {
+  const names = percussionNames(xml)
+  for (const track of score.tracks) {
+    if (!track.isPercussion) continue
+    for (const articulation of track.percussionArticulations) {
+      articulation.elementType ||= names[track.index]?.get(articulation.outputMidiNumber) ?? ""
+      // A drum tab shows the articulation's number. The importer takes the first alphaTab articulation with the
+      // sound's MIDI note, which can be a variant; a General MIDI drum sound shows its own note number.
+      if (articulation.outputMidiNumber >= 27 && articulation.outputMidiNumber <= 87) articulation.id = articulation.outputMidiNumber
+    }
+    const notes = track.staves.flatMap(staff => staff.bars.flatMap(bar => bar.voices.flatMap(voice => voice.beats.flatMap(beat => beat.notes))))
+    for (const [index, articulation] of track.percussionArticulations.entries()) {
+      if (articulation.noteHeadDefault !== -1) continue
+      const used = notes.filter(note => note.percussionArticulation === index && note.style?.noteHead !== undefined)
+      const head = used[0]?.style?.noteHead
+      if (head === undefined) continue
+      const [, whole, half, filled] = noteheadSymbols.find(([, ...symbols]) => symbols.includes(head)) ?? [, head, head, head]
+      articulation.noteHeadDefault = filled
+      articulation.noteHeadHalf = half
+      articulation.noteHeadWhole = whole
+      // Notes keep a style only where they differ from their articulation, such as a filled half note.
+      for (const note of used) {
+        if (note.style?.noteHead === articulation.getSymbol(note.beat.duration)) note.style = undefined as unknown as model.NoteStyle
+      }
+    }
+  }
 }
 
 /** Standard MIDI file (format 1) of the score, with its tempo, instruments and repeats as played. Notation details are lost. */
@@ -62,10 +161,22 @@ export function exportGuitarPro(score: model.Score): Uint8Array {
   return new exporter.Gp7Exporter().export(score, new Settings())
 }
 
+/** The stored form of a score: MusicXML 4.0 text for a `<script type="application/xml">` data block. */
 export function serializeScore(score: model.Score): string {
+  // Write from a finished copy: edits change the model without updating the links alphaTab derives.
+  return writeMusicXML(cloneScore(score))
+}
+
+/** alphaTab's own serialization, used for copies inside the widget and read from older documents. */
+export function scoreJson(score: model.Score): string {
   // Script contents are raw text in HTML. Escape markup without altering the parsed JSON.
   return ('{"format":"' + format + '","score":' + JsonConverter.scoreToJson(score) + '}')
     .replaceAll("<", "\\u003c")
+}
+
+/** A finished, independent copy of a score. */
+export function cloneScore(score: model.Score): model.Score {
+  return readScore(scoreJson(score))
 }
 
 // Stored data is untyped JSON until alphaTab converts it.
@@ -98,7 +209,9 @@ function restoreMissingVoices(score: StoredScore) {
   }
 }
 
+/** Reads a stored score: MusicXML, or the alphaTab JSON (`alphatab-1`) of older documents. */
 export function readScore(text: string): model.Score {
+  if (!text.trimStart().startsWith("{")) return readMusicXML(new TextEncoder().encode(text))
   const data = JSON.parse(text)
   if (data?.format !== format || !data.score) throw new Error("Unsupported score data")
   restoreMissingVoices(data.score)
@@ -714,17 +827,19 @@ export const sameAddress = (left: readonly number[] | null | undefined, right: r
 // Replaces the visible labels of an untouched localized example with the translation seed.
 export function localizeLabels(score: model.Score, text: string | null) {
   if (!text) return
+  // Older seeds were written with the non-breaking spaces of alphaTab's importer.
+  const same = (value: string, source: unknown) => typeof source === "string" && plainText(value) === plainText(source)
   try {
     const { source = {}, labels = {} } = JSON.parse(text)
-    if (typeof labels.title === "string" && score.title === source.title) score.title = labels.title
-    if (typeof labels.subTitle === "string" && score.subTitle === source.subTitle) score.subTitle = labels.subTitle
-    if (typeof labels.artist === "string" && score.artist === source.artist) score.artist = labels.artist
+    if (typeof labels.title === "string" && same(score.title, source.title)) score.title = labels.title
+    if (typeof labels.subTitle === "string" && same(score.subTitle, source.subTitle)) score.subTitle = labels.subTitle
+    if (typeof labels.artist === "string" && same(score.artist, source.artist)) score.artist = labels.artist
     for (const [index, label] of (labels.tracks ?? []).entries()) {
       const track = score.tracks[index]
       const original = source.tracks?.[index]
       if (!track || !original || !label) continue
-      if (typeof label.name === "string" && track.name === original.name) track.name = label.name
-      if (typeof label.shortName === "string" && track.shortName === original.shortName) track.shortName = label.shortName
+      if (typeof label.name === "string" && same(track.name, original.name)) track.name = label.name
+      if (typeof label.shortName === "string" && same(track.shortName, original.shortName)) track.shortName = label.shortName
     }
   } catch {
     // A malformed optional seed must not prevent the score itself from loading.

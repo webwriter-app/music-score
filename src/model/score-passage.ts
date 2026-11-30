@@ -1,5 +1,5 @@
 import { midi, model } from "../assets/alphatab-core"
-import { beatAddress, findBeat, isAvailableRest, readScore, restDurations, serializeScore } from "./score-model"
+import { beatAddress, findBeat, isAvailableRest, readScore, restDurations, scoreJson, serializeScore } from "./score-model"
 import type { BeatAddress } from "./score-model"
 
 // Any address of a beat or of a note in a beat; only the leading numbers are read.
@@ -370,7 +370,7 @@ function fragment(entries: Entry[] | null): Fragment | null {
 }
 
 export function copyPassage(score: model.Score, selection: Passage): Fragment | null {
-  const raw = JSON.parse(serializeScore(score))
+  const raw = JSON.parse(scoreJson(score))
   return fragment(collect(score, raw, selection))
 }
 
@@ -487,7 +487,7 @@ function place(score: model.Score, raw: RawScore, source: Fragment, target: Addr
 export type PassageEdit = { selection?: Passage | null, source?: Fragment | null, target?: BeatAddress | null, grab?: BeatAddress | null }
 
 export function editPassage(score: model.Score, { selection, source, target, grab }: PassageEdit): { text: string, passage: Passage | null } | null {
-  const raw = JSON.parse(serializeScore(score))
+  const raw = JSON.parse(scoreJson(score))
   const entries = selection && collect(score, raw, selection)
   if (selection && !entries) return null
   let offset = 0

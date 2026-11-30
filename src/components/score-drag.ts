@@ -1,4 +1,4 @@
-import { canChangePitch, changePitch, findNote, pitchAtStep, sameAddress, readScore, serializeScore, writtenPitch } from "../model/score-model"
+import { canChangePitch, changePitch, cloneScore, findNote, pitchAtStep, sameAddress, writtenPitch } from "../model/score-model"
 import type { BeatAddress, NoteAddress } from "../model/score-model"
 import { beatPointAt, sheetPosition, staffStep } from "../model/score-points"
 import type { Rect, ScorePoint } from "../model/score-points"
@@ -92,7 +92,7 @@ export class ScoreDrag {
     if (previewShift === drag.previewShift) return
 
     // Keep the document and the synth on the committed score. Only update the notation.
-    drag.preview ??= readScore(serializeScore(this.state.score!))
+    drag.preview ??= cloneScore(this.state.score!)
     const previewNote = findNote(drag.preview, drag.address as NoteAddress)!
     changePitch(previewNote, pitch + previewShift - writtenPitch(previewNote))
     if (!previewShift) previewNote.accidentalMode = note.accidentalMode

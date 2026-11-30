@@ -47,6 +47,23 @@ export function playbackInstrumentName(track: model.Track, locale = ""): string 
   return instrumentNames(locale)?.[name] ?? name
 }
 
+/**
+ * alphaTab reads every drum part onto the MIDI drum channel. Give each drum part with a chosen kit (bank 128) that
+ * shares it a channel of its own again, as setPlaybackInstrument does, so that its kit leaves the other parts alone.
+ */
+export function separateDrumKits(score: model.Score) {
+  const sharing = score.tracks.filter(track => track.playbackInfo.primaryChannel === drumChannel)
+  if (sharing.length < 2) return
+  const reserved = new Set([drumChannel, ...score.tracks.flatMap(({ playbackInfo }) => channelFields.map(field => playbackInfo[field]))])
+  for (const track of sharing) {
+    if (!track.isPercussion || track.playbackInfo.bank !== drumBank) continue
+    let free = 0
+    while (reserved.has(free)) free++
+    reserved.add(free)
+    for (const field of channelFields) track.playbackInfo[field] = free
+  }
+}
+
 export function setPlaybackInstrument(track: model.Track, program: number): boolean {
   if (!(track.isPercussion ? kits : programs).some(([id]) => id === program)) return false
   const { playbackInfo } = track

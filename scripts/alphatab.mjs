@@ -219,7 +219,25 @@ function loadDrumsOnSeparateChannels(source) {
     `(${note}.channel===${synth}.PercussionChannel||drumChannels.has(${note}.channel))&&this.percussionKeys.add(${note}.noteKey)`)
 }
 
+// The widget stores scores as MusicXML and reads them with alphaTab's importer. Keep what it drops: the syllabic
+// of a lyric, which alphaTab shows as a trailing hyphen on the syllable like its own lyrics, and unbeamed notes in
+// a part that writes <beam> elements, which upstream beams automatically until a staff's first <beam>.
+function patchMusicXmlImporter(source) {
+  const part = /(\{const ([\w$]+)=([\w$]+)\.attributes\.get\("id"\);if\(!\2\|\|!this\.([\w$]+)\.has\(\2\)\)return;)(const [\w$]+=this\.\4\.get\(\2\)\.track;let [\w$]+=0;for\(const [\w$]+ of \3\.childElements\(\)\)if\("measure"===)/g
+  const unbeamed = /(null===[\w$]+\?[\w$]+\.beamingMode=this\.[\w$]+\([\w$]+\)\.isExplicitlyBeamed)\?1:0:/g
+  const lyric = /for\(const ([\w$]+) of ([\w$]+)\.childElements\(\)\)switch\(\1\.localName\)\{case"text":([\w$]+)\.lyrics\[([\w$]+)\]\?\3\.lyrics\[\4\]\+=` \$\{\1\.innerText\}`:\3\.lyrics\[\4\]=\1\.innerText;break;case"elision":\3\.lyrics\[\4\]\+=\1\.innerText\}/g
+  if ([part, unbeamed, lyric].some(pattern => [...source.matchAll(pattern)].length !== 1)) {
+    throw new Error("Review the alphaTab MusicXML importer patch for this version")
+  }
+  source = source.replace(part, (_, start, _id, element, _parts, loop) => `${start}this.webwriterBeamedPart=${element}.childElements()`
+    + `.some(m=>m.localName==="measure"&&m.childElements().some(n=>n.localName==="note"&&n.childElements().some(b=>b.localName==="beam")));${loop}`)
+  source = source.replace(unbeamed, "$1||this.webwriterBeamedPart?1:0:")
+  return source.replace(lyric, (original, child, _element, beat, line) => `{let syllabic="";${original.replace(
+    `switch(${child}.localName){`, `switch(${child}.localName){case"syllabic":syllabic=${child}.innerText.trim();break;`)}`
+    + `if((syllabic==="begin"||syllabic==="middle")&&${beat}.lyrics[${line}]&&!${beat}.lyrics[${line}].endsWith("-"))${beat}.lyrics[${line}]+="-"}`)
+}
+
 await Promise.all([
-  writeFile(patchedCore, loadDrumsOnSeparateChannels(patchScoreRenderer(core.replace(bodyFontProbe, nativeFontProbe)))),
+  writeFile(patchedCore, patchMusicXmlImporter(loadDrumsOnSeparateChannels(patchScoreRenderer(core.replace(bodyFontProbe, nativeFontProbe))))),
   writeFile(new URL(workerPath, vendor), loadDrumsOnSeparateChannels(patchScoreRenderer(worker))),
 ])

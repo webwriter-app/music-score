@@ -1,6 +1,6 @@
 {
   "name": "@webwriter/music-score",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Import, edit, and play scores in a WebWriter document.",
   "license": "MIT",
   "type": "module",
@@ -140,6 +140,7 @@
     "dist",
     "src",
     "snippets",
+    "schemas",
     "icon.svg",
     "custom-elements.json",
     "scripts/alphatab.mjs",
@@ -185,6 +186,7 @@
     "./preview/ta": "./assets/preview-ta.mp4",
     "./preview/th": "./assets/preview-th.mp4",
     "./custom-elements.json": "./custom-elements.json",
+    "./schemas/*": "./schemas/*",
     "./tests/widget.*": {
       "source": "./tests/widget.test.ts",
       "default": "./dist/tests/widget.*"
@@ -192,6 +194,10 @@
     "./tests/score-model.*": {
       "source": "./tests/score-model.test.ts",
       "default": "./dist/tests/score-model.*"
+    },
+    "./tests/musicxml.*": {
+      "source": "./tests/musicxml.test.ts",
+      "default": "./dist/tests/musicxml.*"
     }
   },
   "editingConfig": {
