@@ -12,10 +12,11 @@ import jianpu from "../snippets/jianpu.html"
 import {
   appendMeasure, beatAddress, blankScore, canChangeDuration, changeDuration, changePitch, cycleClef, cycleMeter,
   findNote, exportGuitarPro, exportMidi, importMusicXML, noteAddress, pitchAtStep, placeNote, readScore, removeNote,
-  serializeScore, setHeading, setLyric, setScoreText, setTempo, trimMeasures, writtenPitch,
+  scoreJson, serializeScore, setHeading, setLyric, setScoreText, setTempo, trimMeasures, writtenPitch,
 } from "../src/model/score-model"
 import type { BeatAddress, NoteAddress } from "../src/model/score-model"
 import { applyScoreType, defaultScoreType, scoreScales } from "../src/model/score-notation"
+import { beamGroups } from "../src/model/score-musicxml"
 import { playbackInstruments, setPlaybackInstrument } from "../src/model/score-instruments"
 import { copyPassage, editPassage, passageBetween, readPassage } from "../src/model/score-passage"
 import { appendButtonRect, endBarDragDelta, scorePoints, trackLabelPositions } from "../src/model/score-points"
@@ -255,14 +256,21 @@ describe("score model", function () {
     const choices = (query: string) => scoreCompletions(score, context, query, english)
     const timing = voice.map(beat => [beat.displayStart, beat.displayDuration, beat.notes.map(writtenPitch)])
     const { Auto, ForceMergeWithNext: Join, ForceSplitToNext: Split } = model.BeatBeamingMode
-    const modes = () => beats(reopen(score)).slice(0, 4).map(beat => beat.beamingMode)
+    const modes = () => beats(score).slice(0, 4).map(beat => beat.beamingMode)
+    // The stored score keeps the beams as drawn; beats beamed by the time signature's rules stay automatic.
+    const beams = () => beamGroups(reopen(score).tracks[0].staves[0].bars[0].voices[0]).map(group => group.map(beat => beat.index))
     assert.deepEqual(choices("").filter(choice => choice.beam).map(choice => choice.shortcut), ["beam", "unbeam", "beam auto"])
+    assert.deepEqual(beams(), [[0, 1], [2, 3]])
     assert.ok(choices("split beam")[0].apply!())
     assert.deepEqual(modes(), [Auto, Split, Auto, Auto])
+    assert.deepEqual(beams(), [[0, 1], [2, 3]])
     assert.ok(choices("beam")[0].apply!())
     assert.deepEqual(modes(), [Split, Join, Split, Auto])
+    assert.deepEqual(beams(), [[1, 2]])
     assert.ok(choices("beam auto")[0].apply!())
     assert.deepEqual(modes(), [Auto, Auto, Auto, Auto])
+    assert.deepEqual(beams(), [[0, 1], [2, 3]])
+    assert.deepEqual(beats(reopen(score)).slice(0, 4).map(beat => beat.beamingMode), [Auto, Auto, Auto, Auto])
     assert.deepEqual(beats(reopen(score)).map(beat => [beat.displayStart, beat.displayDuration, beat.notes.map(writtenPitch)]), timing)
   })
 
@@ -484,6 +492,7 @@ describe("score model", function () {
 
   it("key editing keeps pitches, updates matching staves, and stops at an existing key change", function () {
     const score = snippetScore("bach-prelude")
+    assert.ok(appendMeasure(score, 2))
     const [upper, lower] = score.tracks[0].staves
     upper.bars[3].keySignature = model.KeySignature.G
     lower.bars[2].keySignature = model.KeySignature.D
@@ -501,7 +510,7 @@ describe("score model", function () {
   const snippets: Record<string, string> = { "practice-phrase": practicePhrase, "bach-prelude": bachPrelude, "guitar-tab": guitarTab, "drum-tab": drumTab, jianpu }
   function snippetScore(name: string, type?: string) {
     const html = snippets[name]
-    const block = html.match(/^<webwriter-music-score(?: type="([^"]+)")?>\s*<script type="application\/json" slot="data" data-music-score>([^<]+)<\/script>/)
+    const block = html.match(/^<webwriter-music-score(?: type="([^"]+)")?>\s*<script type="application\/xml" slot="data" data-music-score>([\s\S]+?)<\/script>/)
     assert.ok(block)
     assert.strictEqual(block[1], type)
     return readScore(block[2])
@@ -524,16 +533,19 @@ describe("score model", function () {
     assert.strictEqual(beats(score)[3].notes[0].tieDestination, beats(score, 1)[0].notes[0])
   })
 
-  it("the Bach prelude snippet includes the complete piano score", function () {
+  it("the Bach prelude snippet holds the opening phrase of the piano score", function () {
     const score = snippetScore("bach-prelude")
     const [treble, bass] = score.tracks[0].staves
-    assert.strictEqual(score.title.replace(/\s/g, " "), "Prelude in C major, BWV 846")
-    assert.strictEqual(score.masterBars.length, 35)
+    assert.strictEqual(score.title, "Prelude in C major, BWV 846")
+    assert.strictEqual(score.masterBars.length, 2)
     assert.strictEqual(score.tempo, 60)
     assert.deepEqual(treble.bars[0].voices[0].beats.slice(1, 4).map(beat => writtenPitch(beat.notes[0])), [67, 72, 76])
     const bassVoice = bass.bars[0].voices[0].beats
     assert.strictEqual(bassVoice[1].notes[0].tieDestination, bassVoice[2].notes[0])
-    assert.deepEqual(treble.bars.at(-1)!.voices[0].beats[0].notes.map(writtenPitch), [64, 67, 72])
+    // I and ii7 over the held bass note C, closed with a final bar line.
+    assert.deepEqual(treble.bars[1].voices[0].beats.slice(1, 4).map(beat => writtenPitch(beat.notes[0])), [69, 74, 77])
+    assert.deepEqual(bass.bars.map(bar => writtenPitch(bar.voices[1].beats[0].notes[0])), [60, 60])
+    assert.strictEqual(treble.bars.at(-1)!.barLineRight, model.BarLineStyle.LightHeavy)
   })
 
   it("appends editable measures to both Bach staves and keeps the lower staff's secondary voice", function () {
@@ -546,30 +558,30 @@ describe("score model", function () {
       assert.ok(bass.bars.slice(before).every(bar => bar.voices.length === 2 && bar.voices[1].isEmpty))
     }
     const saved = reopen(score)
-    assert.strictEqual(saved.masterBars.length, 38)
+    assert.strictEqual(saved.masterBars.length, 5)
     for (const staff of saved.tracks[0].staves) {
-      assert.ok(staff.bars.slice(35).every(bar =>
+      assert.ok(staff.bars.slice(2).every(bar =>
         bar.voices[0].beats.length === 4 && bar.voices[0].beats.every(beat => beat.isRest && !beat.isEmpty)))
     }
     const bass = saved.tracks[0].staves[1]
-    assert.strictEqual(bass.bars[34].voices[1].beats.at(-1)!.nextBeat, bass.bars[35].voices[1].beats[0])
+    assert.strictEqual(bass.bars[1].voices[1].beats.at(-1)!.nextBeat, bass.bars[2].voices[1].beats[0])
   })
 
-  it("reopens a Bach score saved by the old single-voice append", function () {
+  it("reopens a Bach score saved as alphaTab JSON by the old single-voice append", function () {
     const score = snippetScore("bach-prelude")
     const bass = score.tracks[0].staves[1]
-    const ending = bass.bars[34].voices[1].beats[0].notes.map(writtenPitch)
+    const ending = bass.bars[1].voices[1].beats[0].notes.map(writtenPitch)
     assert.ok(appendMeasure(score, 2))
-    // Reproduce the two trailing bars written by the old append code.
-    for (const bar of bass.bars.slice(35)) bar.voices.splice(1)
+    // Reproduce the two trailing bars written by the old append code, in the document format of that time.
+    for (const bar of bass.bars.slice(2)) bar.voices.splice(1)
 
-    const recovered = reopen(score)
+    const recovered = readScore(scoreJson(score))
     const restoredBass = recovered.tracks[0].staves[1]
-    assert.strictEqual(recovered.masterBars.length, 37)
-    assert.deepEqual(restoredBass.bars[34].voices[1].beats[0].notes.map(writtenPitch), ending)
-    assert.ok(restoredBass.bars.slice(35).every(bar => bar.voices.length === 2 && bar.voices[1].beats[0].isEmpty))
+    assert.strictEqual(recovered.masterBars.length, 4)
+    assert.deepEqual(restoredBass.bars[1].voices[1].beats[0].notes.map(writtenPitch), ending)
+    assert.ok(restoredBass.bars.slice(2).every(bar => bar.voices.length === 2 && bar.voices[1].beats[0].isEmpty))
     assert.ok(appendMeasure(recovered))
-    assert.strictEqual(reopen(recovered).masterBars.length, 38)
+    assert.strictEqual(reopen(recovered).masterBars.length, 5)
   })
 
   it("alternate notation snippets contain playable examples for their selected type", function () {
@@ -716,8 +728,9 @@ describe("score model", function () {
     const score = importMusicXML(fixture)
     score.title = "</script><p>title</p>"
     const text = serializeScore(score)
-    assert.ok(!text.includes("<"))
+    assert.notMatch(text, /<\/script|<p>/)
     assert.strictEqual(readScore(text).title, score.title)
+    assert.ok(!scoreJson(score).includes("<"))
   })
 
   it("blank score starts with one editable measure and accepts notes at staff positions", function () {

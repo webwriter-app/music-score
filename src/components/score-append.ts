@@ -1,6 +1,6 @@
 import { PlayerMode } from "../assets/alphatab-core"
 import type { rendering } from "../assets/alphatab-core"
-import { appendMeasure, readScore, serializeScore, trimMeasures } from "../model/score-model"
+import { appendMeasure, cloneScore, trimMeasures } from "../model/score-model"
 import { appendButtonRect, endBarDragDelta, sheetPosition } from "../model/score-points"
 import { maxAppendMeasures, position } from "./score-shared"
 import type { AppendPreview, AppendPreviewArea } from "./score-shared"
@@ -100,7 +100,7 @@ export class ScoreAppend {
 
   prepareAppendPreview() {
     if (this.appendPreview) return
-    const score = readScore(serializeScore(this.state.score!))
+    const score = cloneScore(this.state.score!)
     // Measure one stable projection. Each gesture reveals only the measures it has covered.
     if (!appendMeasure(score, maxAppendMeasures)) return
     if (!this.state.appendApi) {

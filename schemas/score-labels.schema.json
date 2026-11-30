@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cdn.jsdelivr.net/npm/@webwriter/music-score@1/schemas/score-labels.schema.json",
+  "title": "Music Score example labels",
+  "description": "Translations of the visible labels of an inserted example score. Each label in `labels` replaces the score's own text only while that text still equals the label in `source`. The widget removes this block when the score is first edited, after keeping the shown labels in the score.",
+  "type": "object",
+  "properties": {
+    "source": {
+      "$ref": "#/$defs/labels",
+      "description": "The labels as the score itself writes them."
+    },
+    "labels": {
+      "$ref": "#/$defs/labels",
+      "description": "The labels to show instead, usually in the document's language."
+    }
+  },
+  "$defs": {
+    "labels": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "The title of the score (MusicXML work-title)." },
+        "subTitle": { "type": "string", "description": "The subtitle of the score (MusicXML credit of type subtitle)." },
+        "artist": { "type": "string", "description": "The composer (MusicXML creator of type composer)." },
+        "tracks": {
+          "type": "array",
+          "description": "The parts of the score, in the order of the MusicXML part-list.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The name of the part (MusicXML part-name)." },
+              "shortName": { "type": "string", "description": "The abbreviated name of the part (MusicXML part-abbreviation)." }
+            }
+          }
+        }
+      }
+    }
+  }
+}

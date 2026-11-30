@@ -55,13 +55,30 @@ function useGuitarTab(staff: model.Staff): boolean {
   return true
 }
 
+// alphaTab draws a drum tab on the lines of the staff's tuning, at each note's string. MusicXML has no drum tablature,
+// so a stored score gives neither: put the notes on six lines, two staff positions apart, from the top line down.
+function useDrumTab(staff: model.Staff): boolean {
+  if (!staff.isPercussion) return false
+  if (!staff.tuning.length) staff.stringTuning = new model.Tuning("", new Array(6).fill(0), false)
+  const lines = staff.tuning.length
+  const articulations = staff.track.percussionArticulations
+  for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) {
+    for (const note of beat.notes) {
+      if (!note.isPercussion || !Number.isNaN(note.string)) continue
+      const staffLine = articulations[note.percussionArticulation]?.staffLine ?? 0
+      note.string = Math.min(lines, Math.max(1, Math.round(lines - (staffLine + 1) / 2)))
+    }
+  }
+  return true
+}
+
 // Apply display flags and any derived fingerings only to the score used for rendering.
 // Authoring commands read the original score data from the document.
 export function applyScoreType(score: model.Score, type: string): boolean {
   let usedStandardStaff = false
   for (const track of score.tracks) {
     for (const staff of track.staves) {
-      staff.showTablature = type === "guitar-tab" ? useGuitarTab(staff) : type === "drum-tab" && staff.isPercussion
+      staff.showTablature = type === "guitar-tab" ? useGuitarTab(staff) : type === "drum-tab" && useDrumTab(staff)
       staff.showNumbered = type === "jianpu" && !staff.isPercussion
       staff.showStandardNotation = !staff.showTablature && !staff.showNumbered
       staff.showSlash = false
