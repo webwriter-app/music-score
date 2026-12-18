@@ -29,7 +29,11 @@ await Promise.all([
 // alphaTab 1.9.0's browser font fallback appends a temporary div to the body.
 // Load a sample containing both text and a music glyph through the font API instead.
 const corePath = "alphaTab.core.min.mjs"
-const core = await readFile(new URL("dist/" + corePath, dependency), "utf8")
+const renderer = await readFile(new URL("dist/" + corePath, dependency), "utf8")
+// The widget supplies the worker and both fonts explicitly. The renderer’s own
+// module URL probes cannot resolve beside the data URL in an offline lesson.
+if (renderer.split("import.meta.url").length !== 3) throw new Error("Review alphaTab’s module URL probes for this version")
+const core = renderer.replaceAll("import.meta.url", "undefined")
 const workerPath = "alphaTab.min.js"
 const worker = await readFile(new URL("dist/" + workerPath, dependency), "utf8")
 const bodyFontProbe = [

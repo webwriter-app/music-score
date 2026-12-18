@@ -1,12 +1,11 @@
 import { AlphaTabApi, Environment, FontFileFormat, NotationElement, PlayerMode, ScrollMode, Settings } from "../assets/alphatab-core"
 import type { model, rendering } from "../assets/alphatab-core"
+import { scoreAsset } from "../model/score-assets"
 import { scoreBraces, trackLabelPositions } from "../model/score-points"
 import { scoreScales } from "../model/score-notation"
 import { language } from "../model/messages"
-import { rightGutter, transportButtonHeight, transportGap, transportWidth } from "./score-shared"
+import { headingButtonSize, minimumTarget, rightGutter, transportButtonSize, transportGap } from "./score-shared"
 import type { ScoreSession } from "./score-session"
-
-const asset = (path: string) => new URL("../vendor/" + path, import.meta.url).href
 
 // Local package requests in WebWriter's editor frame are relayed by the window.
 // Read alphaTab's standalone build there so workers need no nested imports.
@@ -14,16 +13,23 @@ Environment.initializeMain(
   (settings, name) => new Worker(settings.core.scriptFile!, { name }),
   (context, settings) => context.audioWorklet.addModule(settings.core.scriptFile!),
 )
-let workerSource: Promise<Blob> | null | undefined
-function loadWorkerSource(): Promise<Blob> {
-  workerSource ??= fetch(asset("alphaTab.min.js")).then(response => {
+const workerSources = new WeakMap<Document, Promise<Blob>>()
+function loadWorkerSource(owner: Document): Promise<Blob | string> {
+  const current = workerSources.get(owner)
+  if (current) return current
+  const url = scoreAsset("alphaTab.min.js", owner)
+  // file: documents have an opaque origin. An audio worklet cannot import
+  // a blob:null URL there, but it can use the embedded module directly.
+  if (url.startsWith("data:")) return Promise.resolve(url)
+  const source = fetch(url).then(async response => {
     if (!response.ok) throw new Error("Could not load alphaTab worker")
-    return response.blob()
+    return new Blob([await response.blob()], { type: "text/javascript" })
   }).catch(error => {
-    workerSource = null
+    workerSources.delete(owner)
     throw error
   })
-  return workerSource
+  workerSources.set(owner, source)
+  return source
 }
 
 export class ScoreView {
@@ -34,20 +40,24 @@ export class ScoreView {
   get state() { return this.c.state }
   workerURL: string | null = null
 
+  get buttonWidth() {
+    return parseFloat(getComputedStyle(this.ui.play).width) || transportButtonSize
+  }
+
   createScoreApi(container: HTMLElement, playerMode: PlayerMode): AlphaTabApi {
     const settings = new Settings()
     settings.core.scriptFile = this.workerURL!
     settings.core.includeNoteBounds = true
     settings.core.enableLazyLoading = false
-    settings.core.smuflFontSources = new Map([[FontFileFormat.Woff2, asset("font/Bravura.woff2")]])
-    // The shared gutter holds the controls and track names without indenting any system.
-    settings.display.padding = [transportGap + transportWidth + 4, 0, rightGutter, 0]
+    settings.core.smuflFontSources = new Map([[FontFileFormat.Woff2, scoreAsset("font/Bravura.woff2", this.el.ownerDocument)]])
+    // The sticky transport must never cover an instrument label while scrolling.
+    settings.display.padding = [this.buttonWidth + transportGap + minimumTarget, 0, rightGutter, 0]
     settings.display.scale = scoreScales[this.c.host.size]
     settings.notation.elements.set(NotationElement.TrackNames, false)
     settings.player.playerMode = playerMode
     if (playerMode === PlayerMode.EnabledSynthesizer) {
       settings.player.enablePlaybackRangeSelection = false
-      settings.player.soundFont = asset("soundfont/sonivox.sf2")
+      settings.player.soundFont = scoreAsset("soundfont/sonivox.sf2", this.el.ownerDocument)
       settings.player.scrollMode = ScrollMode.Off
     }
     const api = new AlphaTabApi(container, settings)
@@ -59,9 +69,9 @@ export class ScoreView {
 
   async ensureApi(score: model.Score): Promise<boolean> {
     if (this.state.api) return true
-    const source = await loadWorkerSource()
+    const source = await loadWorkerSource(this.el.ownerDocument)
     if (!this.el.isConnected || this.state.score !== score) return false
-    this.workerURL = URL.createObjectURL(source)
+    this.workerURL = typeof source === "string" ? source : URL.createObjectURL(source)
     this.createApi()
     return true
   }
@@ -106,7 +116,7 @@ export class ScoreView {
     this.ui.transport.hidden = true
     this.ui.trackLabels.replaceChildren()
     this.ui.rowMinimum.textContent = ""
-    if (this.workerURL) URL.revokeObjectURL(this.workerURL)
+    if (this.workerURL?.startsWith("blob:")) URL.revokeObjectURL(this.workerURL)
     this.workerURL = null
   }
 
@@ -125,7 +135,7 @@ export class ScoreView {
   // Headings are single lines centred on the sheet. When one is wider than the room beside the transport
   // buttons, it gets a smaller font so that it is not cut off at narrow widths.
   fitHeadings() {
-    const room = this.ui.sheet.clientWidth - 2 * (transportWidth + transportGap)
+    const room = this.ui.sheet.clientWidth - 2 * (Math.max(headingButtonSize, this.buttonWidth) + transportGap)
     if (room <= 0) return
     for (const text of this.ui.score.querySelectorAll<SVGTextElement>("svg :is(.ww-heading-title, .ww-heading-subtitle) text")) {
       const width = text.getComputedTextLength?.() ?? 0
@@ -149,8 +159,8 @@ export class ScoreView {
     const minimum = `:host { --score-row-height: ${Math.ceil(system!.realBounds.h)}px; }`
     if (rowMinimum.textContent !== minimum) rowMinimum.textContent = minimum
     const { y, h } = firstStaff.realBounds
-    transport.style.marginTop = this.state.score!.title?.trim() ? "" : Math.max(4, y + h / 2 - transportButtonHeight) + "px"
     transport.hidden = false
+    transport.style.marginTop = this.state.score!.title?.trim() ? "" : Math.max(4, y + h / 2 - transport.offsetHeight / 2) + "px"
     this.fitHeadings()
     const braces = scoreBraces(this.ui.sheet, this.ui.score)
     const labels = trackLabelPositions(this.state.score!, systems, braces, this.c.editing, language(this.el))

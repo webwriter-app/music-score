@@ -510,7 +510,7 @@ describe("score model", function () {
   const snippets: Record<string, string> = { "practice-phrase": practicePhrase, "bach-prelude": bachPrelude, "guitar-tab": guitarTab, "drum-tab": drumTab, jianpu }
   function snippetScore(name: string, type?: string) {
     const html = snippets[name]
-    const block = html.match(/^<webwriter-music-score(?: type="([^"]+)")?>\s*<script type="application\/xml" slot="data" data-music-score>([\s\S]+?)<\/script>/)
+    const block = html.match(/^<webwriter-music-score(?: type="([^"]+)")?>\s*<script type="application\/json" slot="data" data-music-score>([\s\S]+?)<\/script>/)
     assert.ok(block)
     assert.strictEqual(block[1], type)
     return readScore(block[2])

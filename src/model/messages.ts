@@ -12,8 +12,7 @@ function optionLabels(source: string): OptionLabels {
 }
 
 export const typeOption = {
-  type: "select",
-  control: "select",
+  type: "select" as const,
   label: optionLabels("Type"),
   options: [
     { value: "standard", label: optionLabels("Standard staff") },
@@ -24,8 +23,7 @@ export const typeOption = {
 }
 
 export const sizeOption = {
-  type: "select",
-  control: "select",
+  type: "select" as const,
   label: optionLabels("Size"),
   options: [
     { value: "compact", label: optionLabels("Compact") },
@@ -61,8 +59,7 @@ export function messages(element: Element): Messages {
 }
 
 type SelectOption = {
-  type: string
-  control: string
+  type: "select"
   label: OptionLabels
   options: { value: string, label: OptionLabels }[]
 }

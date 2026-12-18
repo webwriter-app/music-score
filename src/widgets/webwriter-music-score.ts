@@ -1,14 +1,16 @@
+import { checkFileSize } from "@webwriter/widget/messages/shared"
 import { PermissionsCore } from "@webwriter/widget/permissions"
 import { blankScore, exportGuitarPro, exportMidi, importMusicXML, localizeLabels, readScore, serializeScore } from "../model/score-model"
 import { applyScoreType, defaultScoreType, scoreScales, scoreTypes } from "../model/score-notation"
 import { languageAncestors, messages, optionFor, readerEditingLabel, sizeOption, typeOption } from "../model/messages"
+import { scoreAssets } from "../model/score-assets"
 import { ScoreSession } from "../components/score-session"
 import { template } from "../components/score-template"
 import type { model } from "../assets/alphatab-core"
 import type { Notice, Ui } from "../components/score-shared"
 
 const accept = ".musicxml,.xml,.mxl"
-// The score is MusicXML. Older documents hold alphaTab JSON, which is read as before and becomes MusicXML on the next write.
+// Read legacy blocks in place. Only an edit or import changes their format.
 const dataSelector = 'script:is([type="application/xml"], [type="application/json"])[slot="data"]:is([data-music-score], [data-musical-score]):not([src])'
 const labelsSelector = 'script[type="application/json"][slot="data"][data-music-score-labels]:not([src])'
 
@@ -23,10 +25,9 @@ function customElement(tag: string) {
  * Engraved sheet music that readers play back with instrument sounds and, unless `no-reader-editing` is set, edit in
  * place: a melody to sing or play, a passage to analyze, a guitar riff, a drum groove or a jianpu tune. It has no
  * answer key and publishes no value. The score is one child
- * `<script type="application/xml" slot="data" data-music-score>` holding a MusicXML 4.0 `score-partwise` document
- * (what the widget reads well is in the authoring guide); without it the widget shows one empty 4/4 bar. `type` only
- * changes how the same score is drawn. Authors can also import a MusicXML file (`.musicxml`, `.xml`, `.mxl`, up to
- * 8 MiB), which replaces the whole score, and export the score as MIDI or Guitar Pro 7.
+ * `<script type="application/json" slot="data" data-music-score>` with a `musicXML` string containing the score.
+ * Without a score the widget shows one empty 4/4 bar. `type` only changes how the same score is drawn. Authors
+ * can replace the score by importing MusicXML (`.musicxml`, `.xml`, `.mxl`, up to 8 MiB) and export MIDI or Guitar Pro 7.
  *
  * @attr {"standard" | "guitar-tab" | "drum-tab" | "jianpu"} [type="standard"] - "standard" staff notation, "guitar-tab" guitar tablature instead (stored strings and frets, or found for a six-string guitar in standard tuning), "drum-tab" tablature for percussion parts, "jianpu" numbered notation. Staves that cannot be shown so stay standard, and a notice says so.
  * @attr {"compact" | "normal" | "spacious"} [size="normal"] - Scale of the engraving: "compact" (70 %), "normal" (80 %, default) or "spacious" (100 %). Unknown values mean "normal".
@@ -34,7 +35,7 @@ function customElement(tag: string) {
  * @attr {string} lang - Language of the controls and instrument names, such as "de" or "pt-BR". Defaults to the nearest `lang` of an ancestor; the score content itself is not translated.
  * @attr contenteditable - Set by WebWriter while the document is being edited, to enable authoring. Do not write it in content.
  *
- * @data {https://raw.githubusercontent.com/w3c/musicxml/v4.0/schema/musicxml.xsd} script[type="application/xml"][slot="data"][data-music-score] - The score as MusicXML 4.0 `score-partwise` text. Older documents hold alphaTab JSON (`type="application/json"`, `{"format":"alphatab-1",…}`) or mark the block `data-musical-score`; the widget still reads them and writes MusicXML into the same element on the next edit.
+ * @data {schemas/score.schema.json} script[type="application/json"][slot="data"][data-music-score] - A MusicXML 4.0 `score-partwise` document in the `musicXML` field. Legacy raw XML, alphaTab JSON and the `data-musical-score` marker are still read. The first edit saves the new format in the same element.
  * @data {schemas/score-labels.schema.json} script[type="application/json"][slot="data"][data-music-score-labels] - Translations of the title, subtitle, composer and part names of an inserted example, used by the snippets only. Removed on the first edit; leave it out of new content.
  *
  * @part sheet - The paper the score is engraved on (a white sheet with black ink).
@@ -48,25 +49,29 @@ function customElement(tag: string) {
  */
 @customElement("webwriter-music-score")
 export class WebwriterMusicScore extends HTMLElement {
-  /** File types WebWriter can turn into this widget, mapped to the method that reads them (MusicXML only). */
-  static convertFrom = { ".musicxml": "importScoreFile", ".mxl": "importScoreFile", ".xml": "importScoreFile" }
-  /** File types WebWriter can export this widget as, mapped to the method that writes them (MIDI and Guitar Pro 7). */
-  static convertTo = { "audio/midi": "exportMidiFile", ".gp": "exportGuitarProFile" }
   static observedAttributes = ["contenteditable", "lang", "type", "size", "no-reader-editing"]
+
+  /** Embed the renderer, notation font and playback sounds for a saved score. */
+  static offlineAssets(element: Element) {
+    return scoreAssets(element.ownerDocument)
+  }
 
   #permissions = new PermissionsCore(this)
 
-  /** The side-panel controls WebWriter shows for this widget: `type`, `size` and reader editing, labeled in the widget's language. */
+  /** The drawer combines notation, size and reader editing with MusicXML import and MIDI and Guitar Pro 7 exports. */
   get options() {
     return {
       type: optionFor(this, typeOption),
       size: optionFor(this, sizeOption),
       allowReaderEditing: {
-        type: Boolean,
+        type: "checkbox" as const,
         attribute: "no-reader-editing",
         inverted: true,
         label: readerEditingLabel(this),
       },
+      importMusicXML: { type: "file" as const, accept, label: { _: messages(this).importScore } },
+      exportMidiFile: { type: "button" as const, label: { _: "MIDI" }, icon: "Download", buttonGroup: "exports" },
+      exportGuitarProFile: { type: "button" as const, label: { _: "Guitar Pro 7" }, icon: "Download", buttonGroup: "exports" },
     }
   }
 
@@ -77,11 +82,6 @@ export class WebwriterMusicScore extends HTMLElement {
 
   set allowReaderEditing(allowed: boolean) {
     this.toggleAttribute("no-reader-editing", !allowed)
-  }
-
-  /** The toolbar action WebWriter offers: `importMusicXML`, a file picker for `.musicxml`, `.xml` and `.mxl`. */
-  get actions() {
-    return { importMusicXML: { label: { _: messages(this).importScore }, input: { type: "file", accept } } }
   }
 
   /** The notation in effect: the `type` attribute when it is a known value, otherwise "standard". Read-only: set the attribute to change it. */
@@ -145,10 +145,23 @@ export class WebwriterMusicScore extends HTMLElement {
     })
     ui.play.addEventListener("click", () => this.#session.state.api?.playPause())
     ui.stop.addEventListener("click", () => this.#session.state.api?.stop())
+    ui.transport.addEventListener("keydown", event => {
+      // Chrome consumes Tab in design mode before it can move between native buttons.
+      if (event.key !== "Tab" || this.ownerDocument.designMode !== "on" || event.altKey || event.ctrlKey || event.metaKey) return
+      const next = event.shiftKey ? (event.target === ui.stop ? ui.play : null)
+        : event.target === ui.play ? ui.stop : ui.targets.querySelector<HTMLElement>("button:not([tabindex='-1'])")
+      if (!next) return
+      event.preventDefault()
+      next.focus()
+    })
     ui.targets.addEventListener("click", event => this.#session.edit.activate(event))
     ui.targets.addEventListener("dblclick", event => this.#session.edit.activate(event))
     ui.targets.addEventListener("pointerdown", event => this.#session.drag.startDrag(event))
-    ui.targets.addEventListener("pointermove", event => this.#session.drag.moveDrag(event))
+    ui.targets.addEventListener("pointermove", event => {
+      if (event.buttons === 0) this.#session.points.hover(event)
+      this.#session.drag.moveDrag(event)
+    })
+    ui.targets.addEventListener("pointerleave", () => this.#session.points.hover())
     ui.targets.addEventListener("pointerup", event => this.#session.drag.endDrag(event))
     ui.targets.addEventListener("pointercancel", event => this.#session.drag.endDrag(event))
     ui.targets.addEventListener("lostpointercapture", event => this.#session.drag.endDrag(event))
@@ -283,7 +296,7 @@ export class WebwriterMusicScore extends HTMLElement {
   }
 
   /**
-   * Handler of the `importMusicXML` toolbar action: replaces the score with the first MusicXML file (at most 8 MiB).
+   * Prepares the first MusicXML file (at most 8 MiB) and returns the function that replaces the score.
    * Does nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice
    * when the file cannot be read.
    */
@@ -295,12 +308,15 @@ export class WebwriterMusicScore extends HTMLElement {
     const canCommit = () => this.isConnected && this.#session.editing && request === this.#importRequest
       && block === this.#dataBlock() && original === block?.textContent
 
+    await checkFileSize(this, file, 8)
+    if (!canCommit()) return
     try {
-      if (file.size > 8 * 1024 * 1024) throw new Error("MusicXML exceeds 8 MiB")
       const bytes = new Uint8Array(await file.arrayBuffer())
       if (!canCommit()) return
       const text = serializeScore(importMusicXML(bytes))
-      this.#writeScore(text)
+      return () => {
+        if (canCommit()) this.#writeScore(text)
+      }
     } catch {
       if (!canCommit()) return
       this.#session.state.notice = "importError"
@@ -309,34 +325,13 @@ export class WebwriterMusicScore extends HTMLElement {
     }
   }
 
-  /**
-   * `convertFrom` handler for MusicXML (at most 8 MiB). Parses the whole file first and resolves to a function that
-   * replaces the score, or to null without a file. Rejects with a localized message when the file cannot be read.
-   */
-  async importScoreFile(file: File) {
-    if (!file) return null
-    let text: string
-    try {
-      if (file.size > 8 * 1024 * 1024) throw new Error("MusicXML exceeds 8 MiB")
-      text = serializeScore(importMusicXML(new Uint8Array(await file.arrayBuffer())))
-    } catch {
-      throw new Error(messages(this).importError)
-    }
-    return () => {
-      if (this.isConnected) this.#writeScore(text)
-    }
-  }
-
-  /**
-   * `convertTo` handler for `audio/midi`: a standard MIDI file named after the score title, with notes, tempo,
-   * instruments and repeats. Engraving, lyrics and text are lost. Null while no score is loaded.
-   */
+  /** Returns a MIDI file with notes, tempo, instruments and repeats, or null while no score is loaded. MIDI omits engraving, lyrics and text. */
   exportMidiFile() {
     const score = this.#session.state.score
     return score ? new File([exportMidi(score) as BlobPart], this.#fileName("mid"), { type: "audio/midi" }) : null
   }
 
-  /** `convertTo` handler for `.gp`: a Guitar Pro 7 file named after the score title. Null while no score is loaded. */
+  /** Returns a Guitar Pro 7 file named after the score title, or null while no score is loaded. */
   exportGuitarProFile() {
     const score = this.#session.state.score
     return score ? new File([exportGuitarPro(score) as BlobPart], this.#fileName("gp"), { type: "application/octet-stream" }) : null
@@ -372,15 +367,17 @@ export class WebwriterMusicScore extends HTMLElement {
     return Array.from(this.children).find(child => child.matches(labelsSelector))
   }
 
-  #writeScore(text: string, keepSelection = false) {
+  #writeScore(musicXML: string, keepSelection = false) {
+    // Escape markup for script raw text so the score survives HTML serialization.
+    const text = JSON.stringify({ musicXML }).replaceAll("<", "\\u003c")
     const block = this.#dataBlock()
     if (block) {
-      // Like the widget runtime's setData: the same element, so its attributes and sharing stay.
-      if (block.getAttribute("type") !== "application/xml") block.setAttribute("type", "application/xml")
+      // Preserve the original element, including custom attributes and sharing settings.
+      if (block.getAttribute("type") !== "application/json") block.setAttribute("type", "application/json")
       block.textContent = text
     } else {
       const data = this.ownerDocument.createElement("script")
-      data.type = "application/xml"
+      data.type = "application/json"
       data.slot = "data"
       data.setAttribute("data-music-score", "")
       data.textContent = text

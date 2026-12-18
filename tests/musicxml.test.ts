@@ -70,15 +70,16 @@ function assertStored(score: model.Score, label = "") {
 describe("MusicXML storage", function () {
   this.timeout(30000)
 
-  it("snippets store their score as MusicXML that keeps the music when it is read and written again", function () {
+  it("snippets store MusicXML in JSON and retain the music through a round trip", function () {
     for (const name of Object.keys(snippets)) {
       const block = snippetBlock(name)
-      assert.strictEqual(block.getAttribute("type"), "application/xml", name)
+      assert.strictEqual(block.getAttribute("type"), "application/json", name)
       assert.strictEqual(block.getAttribute("slot"), "data", name)
-      // The MusicXML starts at the first character, so the block parses as XML as it is.
-      assertMusicXML(block.textContent!)
+      const { musicXML } = JSON.parse(block.textContent!)
+      assert.notInclude(block.textContent!, "<", name)
+      assertMusicXML(musicXML)
       const score = readScore(block.textContent!)
-      assert.strictEqual(serializeScore(score), block.textContent, `${name} is stored as the widget writes it`)
+      assert.strictEqual(serializeScore(score), musicXML, name)
       assertStored(score, name)
     }
   })
@@ -264,13 +265,14 @@ describe("MusicXML storage", function () {
 
   it("reads a stored score larger than the import limit for files", function () {
     // The Bach excerpt with its later measures repeated, as a score grows through edits.
-    const text = snippetBlock("bach-prelude").textContent!.replace(/<barline location="right">.*?<\/barline>/g, "")
+    const { musicXML } = JSON.parse(snippetBlock("bach-prelude").textContent!)
+    const text = musicXML.replace(/<barline location="right">.*?<\/barline>/g, "")
     const body = text.slice(text.indexOf("</measure>") + "</measure>".length, text.lastIndexOf("</part>"))
     let large = text.slice(0, text.lastIndexOf("</part>"))
     while (large.length <= 8 * 1024 * 1024) large += body
     large += text.slice(text.lastIndexOf("</part>"))
     const measures = large.match(/<measure /g)!.length
-    assert.strictEqual(readScore(large).masterBars.length, measures)
+    assert.strictEqual(readScore(JSON.stringify({ musicXML: large })).masterBars.length, measures)
     assert.throws(() => importMusicXML(new TextEncoder().encode(large)), /size/)
   })
 

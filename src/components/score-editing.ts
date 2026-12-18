@@ -43,7 +43,8 @@ export class ScoreEditing {
   }
 
   activate(event: MouseEvent) {
-    const target = event.target as HTMLElement
+    const target = event.detail === 0 ? event.target as HTMLElement : this.c.points.pointAt(event)
+    if (!target) return
     const point = this.state.targets.get(target)
     if (!point || this.state.drag || this.state.appendDrag || !this.c.editing) return
     if (event.type === "dblclick" && point.kind !== "insert") return

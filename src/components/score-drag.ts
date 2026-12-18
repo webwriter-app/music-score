@@ -14,11 +14,16 @@ export class ScoreDrag {
   get state() { return this.c.state }
 
   startDrag(event: PointerEvent) {
-    const button = event.target as HTMLElement
+    const button = this.c.points.pointAt(event)
+    if (!button) return
     const point = this.state.targets.get(button) as (ScorePoint & { address: BeatAddress | NoteAddress, staff: Rect }) | undefined
     if (event.button === 0 && point?.kind === "lyric" && this.state.textEdit?.point.kind === "lyric") {
       event.preventDefault()
       return
+    }
+    if (event.button === 0 && button !== event.target) {
+      event.preventDefault()
+      button.focus({ preventScroll: true })
     }
     if (this.state.drag || this.state.appendDrag || !point || !["note", "beat", "insert"].includes(point.kind)
       || event.button !== 0 || !this.c.editing) return

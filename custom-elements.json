@@ -8,7 +8,7 @@
       "declarations": [
         {
           "kind": "class",
-          "description": "Engraved sheet music that readers play back with instrument sounds and, unless `no-reader-editing` is set, edit in\nplace: a melody to sing or play, a passage to analyze, a guitar riff, a drum groove or a jianpu tune. It has no\nanswer key and publishes no value. The score is one child\n`<script type=\"application/xml\" slot=\"data\" data-music-score>` holding a MusicXML 4.0 `score-partwise` document\n(what the widget reads well is in the authoring guide); without it the widget shows one empty 4/4 bar. `type` only\nchanges how the same score is drawn. Authors can also import a MusicXML file (`.musicxml`, `.xml`, `.mxl`, up to\n8 MiB), which replaces the whole score, and export the score as MIDI or Guitar Pro 7.",
+          "description": "Engraved sheet music that readers play back with instrument sounds and, unless `no-reader-editing` is set, edit in\nplace: a melody to sing or play, a passage to analyze, a guitar riff, a drum groove or a jianpu tune. It has no\nanswer key and publishes no value. The score is one child\n`<script type=\"application/json\" slot=\"data\" data-music-score>` with a `musicXML` string containing the score.\nWithout a score the widget shows one empty 4/4 bar. `type` only changes how the same score is drawn. Authors\ncan replace the score by importing MusicXML (`.musicxml`, `.xml`, `.mxl`, up to 8 MiB) and export MIDI or Guitar Pro 7.",
           "name": "WebwriterMusicScore",
           "cssProperties": [
             {
@@ -36,29 +36,23 @@
           ],
           "members": [
             {
-              "kind": "field",
-              "name": "convertFrom",
-              "type": {
-                "text": "object"
-              },
+              "kind": "method",
+              "name": "offlineAssets",
               "static": true,
-              "default": "{ \".musicxml\": \"importScoreFile\", \".mxl\": \"importScoreFile\", \".xml\": \"importScoreFile\" }",
-              "description": "File types WebWriter can turn into this widget, mapped to the method that reads them (MusicXML only)."
-            },
-            {
-              "kind": "field",
-              "name": "convertTo",
-              "type": {
-                "text": "object"
-              },
-              "static": true,
-              "default": "{ \"audio/midi\": \"exportMidiFile\", \".gp\": \"exportGuitarProFile\" }",
-              "description": "File types WebWriter can export this widget as, mapped to the method that writes them (MIDI and Guitar Pro 7)."
+              "parameters": [
+                {
+                  "name": "element",
+                  "type": {
+                    "text": "Element"
+                  }
+                }
+              ],
+              "description": "Embed the renderer, notation font and playback sounds for a saved score."
             },
             {
               "kind": "field",
               "name": "options",
-              "description": "The side-panel controls WebWriter shows for this widget: `type`, `size` and reader editing, labeled in the widget's language.",
+              "description": "The drawer combines notation, size and reader editing with MusicXML import and MIDI and Guitar Pro 7 exports.",
               "readonly": true
             },
             {
@@ -68,12 +62,6 @@
                 "text": "boolean"
               },
               "description": "Whether readers can edit this score (default true). The inverse of the `no-reader-editing` attribute, which setting it toggles."
-            },
-            {
-              "kind": "field",
-              "name": "actions",
-              "description": "The toolbar action WebWriter offers: `importMusicXML`, a file picker for `.musicxml`, `.xml` and `.mxl`.",
-              "readonly": true
             },
             {
               "kind": "field",
@@ -118,30 +106,17 @@
                   }
                 }
               ],
-              "description": "Handler of the `importMusicXML` toolbar action: replaces the score with the first MusicXML file (at most 8 MiB).\nDoes nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice\nwhen the file cannot be read."
-            },
-            {
-              "kind": "method",
-              "name": "importScoreFile",
-              "parameters": [
-                {
-                  "name": "file",
-                  "type": {
-                    "text": "File"
-                  }
-                }
-              ],
-              "description": "`convertFrom` handler for MusicXML (at most 8 MiB). Parses the whole file first and resolves to a function that\nreplaces the score, or to null without a file. Rejects with a localized message when the file cannot be read."
+              "description": "Prepares the first MusicXML file (at most 8 MiB) and returns the function that replaces the score.\nDoes nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice\nwhen the file cannot be read."
             },
             {
               "kind": "method",
               "name": "exportMidiFile",
-              "description": "`convertTo` handler for `audio/midi`: a standard MIDI file named after the score title, with notes, tempo,\ninstruments and repeats. Engraving, lyrics and text are lost. Null while no score is loaded."
+              "description": "Returns a MIDI file with notes, tempo, instruments and repeats, or null while no score is loaded. MIDI omits engraving, lyrics and text."
             },
             {
               "kind": "method",
               "name": "exportGuitarProFile",
-              "description": "`convertTo` handler for `.gp`: a Guitar Pro 7 file named after the score title. Null while no score is loaded."
+              "description": "Returns a Guitar Pro 7 file named after the score title, or null while no score is loaded."
             },
             {
               "kind": "field",
@@ -195,9 +170,24 @@
           },
           "dataBlocks": [
             {
-              "schema": "https://raw.githubusercontent.com/w3c/musicxml/v4.0/schema/musicxml.xsd",
-              "selector": "script[type=\"application/xml\"][slot=\"data\"][data-music-score]",
-              "description": "The score as MusicXML 4.0 `score-partwise` text. Older documents hold alphaTab JSON (`type=\"application/json\"`, `{\"format\":\"alphatab-1\",…}`) or mark the block `data-musical-score`; the widget still reads them and writes MusicXML into the same element on the next edit."
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "https://cdn.jsdelivr.net/npm/@webwriter/music-score@1/schemas/score.schema.json",
+                "title": "Music Score",
+                "type": "object",
+                "required": [
+                  "musicXML"
+                ],
+                "properties": {
+                  "musicXML": {
+                    "type": "string",
+                    "contentMediaType": "application/vnd.recordare.musicxml+xml",
+                    "description": "A complete MusicXML 4.0 score-partwise document."
+                  }
+                }
+              },
+              "selector": "script[type=\"application/json\"][slot=\"data\"][data-music-score]",
+              "description": "A MusicXML 4.0 `score-partwise` document in the `musicXML` field. Legacy raw XML, alphaTab JSON and the `data-musical-score` marker are still read. The first edit saves the new format in the same element."
             },
             {
               "schema": {

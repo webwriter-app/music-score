@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cdn.jsdelivr.net/npm/@webwriter/music-score@1/schemas/score.schema.json",
+  "title": "Music Score",
+  "type": "object",
+  "required": ["musicXML"],
+  "properties": {
+    "musicXML": {
+      "type": "string",
+      "contentMediaType": "application/vnd.recordare.musicxml+xml",
+      "description": "A complete MusicXML 4.0 score-partwise document."
+    }
+  }
+}
