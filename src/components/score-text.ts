@@ -4,7 +4,7 @@ import { sheetPosition } from "../model/score-points"
 import type { ScorePoint } from "../model/score-points"
 import { messages } from "../model/messages"
 import type { Messages } from "../model/messages"
-import { position } from "./score-shared"
+import { minimumTarget, position, targetBox } from "./score-shared"
 import type { TempoPoint } from "./score-shared"
 import type { ScoreSession } from "./score-session"
 
@@ -84,7 +84,7 @@ export class ScoreText {
       }
     }
     w = Math.min(sheet.offsetWidth - x, Math.max(minWidth, w + 2))
-    position(input, { x, y, w, h })
+    position(input, targetBox({ x, y, w, h }, sheet.offsetWidth, sheet.offsetHeight))
     this.c.completion.closeCompletion()
     this.state.selection = null
     this.state.passage = null
@@ -137,7 +137,7 @@ export class ScoreText {
     const input = this.ui.tempo
     const { fontFamily, fontSize, fontStyle, fontWeight, fill } = getComputedStyle(glyph)
     Object.assign(input.style, { fontFamily, fontSize, fontStyle, fontWeight, color: fill, lineHeight: rect.h + "px" })
-    position(input, { ...rect, w: rect.w + 2 })
+    position(input, targetBox({ ...rect, w: Math.max(minimumTarget, rect.w + 2) }, this.ui.sheet.offsetWidth, this.ui.sheet.offsetHeight))
     const hiddenDigits = this.el.ownerDocument.createElementNS(glyph.namespaceURI, "tspan")
     hiddenDigits.classList.add("tempo-digits")
     hiddenDigits.textContent = digits

@@ -161,7 +161,7 @@ export function exportGuitarPro(score: model.Score): Uint8Array {
   return new exporter.Gp7Exporter().export(score, new Settings())
 }
 
-/** The stored form of a score: MusicXML 4.0 text for a `<script type="application/xml">` data block. */
+/** MusicXML 4.0 text for the musicXML field of a score data block. */
 export function serializeScore(score: model.Score): string {
   // Write from a finished copy: edits change the model without updating the links alphaTab derives.
   return writeMusicXML(cloneScore(score))
@@ -209,10 +209,10 @@ function restoreMissingVoices(score: StoredScore) {
   }
 }
 
-/** Reads a stored score: MusicXML, or the alphaTab JSON (`alphatab-1`) of older documents. */
+/** Reads a score data block, including legacy raw MusicXML and alphaTab JSON. */
 export function readScore(text: string): model.Score {
-  if (!text.trimStart().startsWith("{")) return readMusicXML(new TextEncoder().encode(text))
-  const data = JSON.parse(text)
+  const data = text.trimStart().startsWith("{") ? JSON.parse(text) : { musicXML: text }
+  if (typeof data?.musicXML === "string") return readMusicXML(new TextEncoder().encode(data.musicXML))
   if (data?.format !== format || !data.score) throw new Error("Unsupported score data")
   restoreMissingVoices(data.score)
   const score = JsonConverter.jsObjectToScore(data.score)

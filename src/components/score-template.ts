@@ -1,7 +1,9 @@
+import heading1 from "@tabler/icons/outline/h-1.svg"
+import heading2 from "@tabler/icons/outline/h-2.svg"
 import play from "@tabler/icons/outline/player-play.svg"
 import pause from "@tabler/icons/outline/player-pause.svg"
 import stop from "@tabler/icons/outline/player-stop.svg"
-import { transportButtonHeight, transportWidth } from "./score-shared"
+import { transportButtonSize } from "./score-shared"
 
 export const template = `
 <style>
@@ -35,17 +37,20 @@ export const template = `
     writing-mode: vertical-rl; text-orientation: sideways; white-space: nowrap; line-height: 1;
     max-inline-size: 7em; overflow: hidden; text-overflow: ellipsis; }
   .transport { position: sticky; top: 4px; justify-self: left; margin: 4px 0 0 4px;
-    z-index: 1001; display: flex; flex-direction: column; }
-  .transport button { display: grid; place-items: center; inline-size: ${transportWidth}px; block-size: ${transportButtonHeight}px;
+    z-index: 1002; display: flex; flex-direction: column; }
+  .transport button { display: grid; place-items: center; inline-size: ${transportButtonSize}px; block-size: ${transportButtonSize}px;
     color: inherit; background: transparent; padding: 0; border: 0; border-radius: 0.25rem; }
   .playing .transport button, .transport button:hover:enabled { color: var(--position-blue); }
-  .transport .icon { inline-size: 16px; block-size: 16px; background: currentColor;
+  .transport .icon { pointer-events: none; inline-size: 16px; block-size: 16px; background: currentColor;
     mask: var(--icon) center / contain no-repeat; }
   #playIcon { --icon: url(${JSON.stringify(play)}); }
   #pauseIcon { --icon: url(${JSON.stringify(pause)}); }
   #stopIcon { --icon: url(${JSON.stringify(stop)}); }
+  @media (pointer: coarse) {
+    .transport button { inline-size: 44px; block-size: 44px; }
+  }
   .transport button { position: relative; }
-  .transport button::after { content: ""; position: absolute; inset-inline: -4px; }
+  .transport button::after { content: ""; position: absolute; inset-inline: 0; }
   #play::after { inset-block: -6px 0; }
   #stop::after { inset-block: 0 -6px; }
   .transport button:enabled { cursor: pointer; }
@@ -53,26 +58,30 @@ export const template = `
   :focus-visible { outline: 2px solid var(--position-blue); outline-offset: 2px; }
   #surface:focus, #targets:focus { outline: none; }
   .points { position: absolute; inset: 0; z-index: 1001; pointer-events: none; user-select: none; }
+  /* One surface resolves overlapping score points. The active point takes the pointer directly. */
+  #targets { position: absolute; inset: 0; pointer-events: auto; }
+  .staff-area { position: absolute; touch-action: none; }
+  #targets .point:not([data-pointed], [data-heading-action], [data-kind=append]) { pointer-events: none; }
   .point { position: absolute; box-sizing: border-box; padding: 0; border: 0; border-radius: 0.2rem;
     color: var(--position-ink); background: transparent; pointer-events: auto; cursor: pointer; }
   .point:hover { background: color-mix(in srgb, var(--position-blue) 12.5%, transparent); }
   .point[data-kind=insert] { cursor: crosshair; }
   .point:is([data-kind=tempo], [data-kind=text], [data-kind=lyric], [data-kind=title], [data-kind=subtitle]) { cursor: text; }
-  .point[data-heading-action] { cursor: pointer; font: 0.75rem system-ui; color: var(--position-blue); background: #fff; }
+  .point[data-heading-action] { z-index: 2; cursor: pointer; font: 0.75rem system-ui; color: var(--position-blue); background: #fff; }
+  .point[data-compact]::after { content: ""; display: block; margin: auto; inline-size: 18px; block-size: 18px;
+    background: currentColor; mask: var(--icon) center / contain no-repeat; }
+  .point[data-compact][data-kind=title] { --icon: url(${JSON.stringify(heading1)}); }
+  .point[data-compact][data-kind=subtitle] { --icon: url(${JSON.stringify(heading2)}); }
   .point[data-heading-action]:hover { background: color-mix(in srgb, var(--position-blue) 9%, #fff); }
   .sheet:not(.focused) .point[data-heading-action] { visibility: hidden; }
   .point:is([data-kind=beat], [data-kind=insert], [data-kind=note]) { touch-action: none; }
   .point[data-selected] { background: color-mix(in srgb, var(--position-blue) 15%, transparent); }
   .point[data-drop] { box-shadow: inset 2px 0 var(--position-blue); }
   .point[data-kind=note] { z-index: 1; }
-  @media (pointer: coarse) {
-    .point[data-kind=note]::after { content: ""; position: absolute; inset-block: 50% auto; inset-inline: 50% auto;
-      translate: -50% -50%; inline-size: max(100%, 24px); block-size: max(100%, 24px); }
-  }
   .point[data-kind=note]:hover { background: transparent; }
   .point[data-pitch-drag] { cursor: ns-resize; }
   .point[data-move] { cursor: grab; }
-  .point[data-kind=append] { z-index: 1; color: var(--position-blue); background: color-mix(in srgb, var(--position-blue) 8%, transparent);
+  .point[data-kind=append] { z-index: 2; color: var(--position-blue); background: color-mix(in srgb, var(--position-blue) 8%, transparent);
     font: 1.125rem system-ui; white-space: nowrap; cursor: pointer; touch-action: none; }
   .sheet:not(.focused) .point[data-kind=append] { visibility: hidden; }
   .point[data-kind=append]::before { content: ""; position: absolute; inset: 0 calc(100% + 1px) 0 auto;
@@ -108,6 +117,9 @@ export const template = `
   .completion li[role=option] { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto;
     align-items: center; column-gap: 6px; min-block-size: 34px; border-radius: 4px; padding: 0 5px;
     cursor: pointer; }
+  @media (pointer: coarse) {
+    .completion li[role=option], .completion input { min-block-size: 44px; }
+  }
   .completion li[aria-selected=true] { color: var(--position-ink); background: color-mix(in srgb, var(--position-blue) 13%, transparent); }
   .completion li[role=option]:hover { background: color-mix(in srgb, var(--position-blue) 8%, transparent); }
   .completion li[aria-current=true] > span::after { content: " ✓"; color: var(--position-blue); }

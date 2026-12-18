@@ -1,13 +1,13 @@
 import type { rendering } from "../assets/alphatab-core"
 import { findNote, sameAddress } from "../model/score-model"
 import type { BeatAddress, NoteAddress } from "../model/score-model"
-import { colorNote, endBarStrokes, scorePoints, trackLabelPoints } from "../model/score-points"
+import { colorNote, endBarStrokes, scorePoints, sheetPosition, trackLabelPoints } from "../model/score-points"
 import type { ScorePoint } from "../model/score-points"
 import { playbackInstrumentName } from "../model/score-instruments"
 import { inPassage, passageBetween } from "../model/score-passage"
 import { language, messages } from "../model/messages"
 import type { Messages } from "../model/messages"
-import { position } from "./score-shared"
+import { headingButtonSize, minimumTarget, position, targetBox } from "./score-shared"
 import type { FocusTarget, PassageSelection } from "./score-shared"
 import type { ScoreSession } from "./score-session"
 
@@ -18,6 +18,45 @@ export class ScorePointLayer {
   get ui() { return this.c.ui }
   get state() { return this.c.state }
   ink: Element[] = []
+  private pointed?: HTMLElement
+
+  pointAt(event: MouseEvent) {
+    const target = event.target as HTMLElement
+    const direct = this.state.targets.get(target)
+    if (direct && (event.type !== "pointermove" || direct.headingAction || direct.kind === "append")) return target
+    const { x, y } = sheetPosition(this.ui.sheet, event.clientX, event.clientY)
+    let best: HTMLElement | undefined
+    let priority = 0
+    let distance = Infinity
+    for (const [button, point] of this.state.targets) {
+      if (point.headingAction || point.kind === "append") continue
+      const { rect, box } = point
+      if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue
+      const dx = Math.abs(x - rect.x - rect.w / 2)
+      const dy = Math.abs(y - rect.y - rect.h / 2)
+      // Printed marks win over empty annotation lanes. On the staff a note wins over its beat.
+      const exact = dx <= rect.w / 2 && dy <= rect.h / 2
+      const ink = point.printed || !point.address || point.kind === "note"
+      const rank = exact && ink ? 5
+        : exact && !point.beatBounds ? 4
+        : point.kind === "note" ? 3
+        : exact ? 2 : 1
+      const d = dx * dx + dy * dy
+      if (rank < priority || (rank === priority && d >= distance)) continue
+      best = button
+      priority = rank
+      distance = d
+    }
+    return best
+  }
+
+  hover(event?: PointerEvent) {
+    const button = event && this.pointAt(event)
+    if (button === this.pointed) return
+    this.pointed?.removeAttribute("data-pointed")
+    this.pointed = button
+    button?.setAttribute("data-pointed", "")
+  }
 
   clearPoints() {
     const focused = this.el.shadowRoot!.activeElement
@@ -31,6 +70,7 @@ export class ScorePointLayer {
     for (const glyph of this.ink) glyph.classList.remove("selected-ink")
     for (const stroke of this.ui.score.querySelectorAll("[data-end-barline]")) stroke.removeAttribute("data-end-barline")
     this.ink = []
+    this.hover()
     this.state.targets.clear()
     if (this.c.editing && (targets.contains(focused) || completion.contains(focused) || focused === tempo || focused === scoreText)) {
       targets.focus({ preventScroll: true })
@@ -48,6 +88,17 @@ export class ScorePointLayer {
     const fragment = this.el.ownerDocument.createDocumentFragment()
     const { sheet, score, trackLabels } = this.ui
     const points = scorePoints(sheet, bounds, score).concat(trackLabelPoints(sheet, trackLabels.children as HTMLCollectionOf<HTMLElement>))
+    const width = sheet.offsetWidth
+    const height = sheet.offsetHeight
+    // Keep pitch drags on the staff and leave the rest of the sheet available for page scrolling.
+    const areas = new Set(points.flatMap(point => point.staff ? [point.staff] : []))
+    for (const staff of areas) {
+      const strip = this.el.ownerDocument.createElement("span")
+      strip.className = "staff-area"
+      position(strip, { x: staff.x, y: staff.y - minimumTarget / 2, w: staff.w, h: staff.h + minimumTarget })
+      fragment.append(strip)
+    }
+    const heading = points.find(point => (point.kind === "title" || point.kind === "subtitle") && !point.headingAction)
     for (const point of points) {
       const button = this.el.ownerDocument.createElement("button")
       button.type = "button"
@@ -74,8 +125,16 @@ export class ScorePointLayer {
           this.c.append.closeAppendPreview()
         })
       }
-      position(button, point.rect)
-      this.state.targets.set(button, point)
+      const box = targetBox(point.rect, width, height)
+      // Keep add-heading actions beside an existing heading and off the first staff.
+      if (point.headingAction && heading) {
+        const room = width - heading.rect.x - heading.rect.w - 8
+        const w = room < 112 ? headingButtonSize : 112
+        button.toggleAttribute("data-compact", w === headingButtonSize)
+        Object.assign(box, { x: width - w - 4, y: 0, w, h: 32 })
+      }
+      position(button, box)
+      this.state.targets.set(button, { ...point, box })
       fragment.append(button)
     }
     this.ui.targets.replaceChildren(fragment)
@@ -104,7 +163,7 @@ export class ScorePointLayer {
       const label = point.kind === "instrument" ? this.instrumentLabel(point.trackIndex!, t)
         : point.headingAction ? this.headingActionLabel(point.kind, t)
         : point.kind === "note" && !point.pitchDrag ? t.selectNote : t[point.kind]
-      if (point.headingAction) button.textContent = label
+      if (point.headingAction && !button.hasAttribute("data-compact")) button.textContent = label
       button.title = point.kind === "append" ? t.appendDrag : label
       button.setAttribute("aria-label", label)
     }

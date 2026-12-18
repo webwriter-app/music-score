@@ -1,6 +1,6 @@
 <!-- webwriter:metadata:start -->
-# Music Score (`@webwriter/music-score@1.2.0`)
-[License: MIT](LICENSE) · Version 1.2.0 · `npm install @webwriter/music-score`
+# Music Score (`@webwriter/music-score@1.3.0`)
+[License: MIT](LICENSE) · Version 1.3.0 · `npm install @webwriter/music-score`
 
 Import, edit, and play scores in a WebWriter document.
 <!-- webwriter:metadata:end -->
@@ -12,7 +12,9 @@ Set `no-reader-editing` for a reference score that must stay as written; leave i
 
 ### Writing MusicXML
 
-The data block holds one `<score-partwise version="4.0">` document; the XML declaration and `<!DOCTYPE>` are optional. It must be well-formed XML: one stray or unclosed tag makes the widget show a read error instead of the score. The widget reads it with alphaTab's importer and writes it back in its own form after the first edit. It reads these well:
+The score lives in a JSON script with `slot="data"` and `data-music-score`. Give its `musicXML` field one complete `<score-partwise version="4.0">` document. Use `JSON.stringify({ musicXML })` and escape `<` as `\u003c` in the serialized text before embedding it in HTML. The XML declaration and `<!DOCTYPE>` are optional. Older raw XML and alphaTab JSON scores stay in their original format until the first edit.
+
+The widget reads the following MusicXML features through alphaTab and writes them back in its own form.
 
 - **Titles:** `<work><work-title>`, a `<credit>` with `<credit-type>subtitle</credit-type>` and `<credit-words>`, and `<identification><creator type="composer">`.
 - **Parts:** one `<score-part>` per instrument. Its sound needs a `<score-instrument id="P1-I1">` and a `<midi-instrument id="P1-I1">` with `<midi-program>`, counted from 1 (1 piano, 25 nylon guitar, 26 steel guitar, 41 violin, 74 flute, 75 recorder). Without the `<score-instrument>`, the part plays piano.
@@ -50,10 +52,9 @@ With a bundler, run `npm install @webwriter/music-score` and import `@webwriter/
 Engraved sheet music that readers play back with instrument sounds and, unless `no-reader-editing` is set, edit in
 place: a melody to sing or play, a passage to analyze, a guitar riff, a drum groove or a jianpu tune. It has no
 answer key and publishes no value. The score is one child
-`<script type="application/xml" slot="data" data-music-score>` holding a MusicXML 4.0 `score-partwise` document
-(what the widget reads well is in the authoring guide); without it the widget shows one empty 4/4 bar. `type` only
-changes how the same score is drawn. Authors can also import a MusicXML file (`.musicxml`, `.xml`, `.mxl`, up to
-8 MiB), which replaces the whole score, and export the score as MIDI or Guitar Pro 7.
+`<script type="application/json" slot="data" data-music-score>` with a `musicXML` string containing the score.
+Without a score the widget shows one empty 4/4 bar. `type` only changes how the same score is drawn. Authors
+can replace the score by importing MusicXML (`.musicxml`, `.xml`, `.mxl`, up to 8 MiB) and export MIDI or Guitar Pro 7.
 
 | Name (Attribute Name) | Type | Description | Default |
 | :-- | :-- | :-- | :-- |
@@ -62,7 +63,31 @@ changes how the same score is drawn. Authors can also import a MusicXML file (`.
 | `size` | `"compact" \| "normal" \| "spacious"` | Scale of the engraving: "compact" (70 %), "normal" (80 %, default) or "spacious" (100 %). Unknown values mean "normal". | `"normal"` |
 | `no-reader-editing` | `boolean` | Present: readers can only view and play the score; only authors edit it. Absent (default): readers can also edit the notes on their page. | - |
 
-**Data block `script[type="application/xml"][slot="data"][data-music-score]`:** The score as MusicXML 4.0 `score-partwise` text. Older documents hold alphaTab JSON (`type="application/json"`, `{"format":"alphatab-1",…}`) or mark the block `data-musical-score`; the widget still reads them and writes MusicXML into the same element on the next edit. Format: https://raw.githubusercontent.com/w3c/musicxml/v4.0/schema/musicxml.xsd.
+**Data block `script[type="application/json"][slot="data"][data-music-score]`:** A MusicXML 4.0 `score-partwise` document in the `musicXML` field. Legacy raw XML, alphaTab JSON and the `data-musical-score` marker are still read. The first edit saves the new format in the same element.
+
+<details>
+<summary>JSON Schema</summary>
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cdn.jsdelivr.net/npm/@webwriter/music-score@1/schemas/score.schema.json",
+  "title": "Music Score",
+  "type": "object",
+  "required": [
+    "musicXML"
+  ],
+  "properties": {
+    "musicXML": {
+      "type": "string",
+      "contentMediaType": "application/vnd.recordare.musicxml+xml",
+      "description": "A complete MusicXML 4.0 score-partwise document."
+    }
+  }
+}
+```
+
+</details>
 
 **Data block `script[type="application/json"][slot="data"][data-music-score-labels]`:** Translations of the title, subtitle, composer and part names of an inserted example, used by the snippets only. Removed on the first edit; leave it out of new content.
 
@@ -128,9 +153,8 @@ changes how the same score is drawn. Authors can also import a MusicXML file (`.
 </details>
 
 **Properties:**
-- `options`: The side-panel controls WebWriter shows for this widget: `type`, `size` and reader editing, labeled in the widget's language.
+- `options`: The drawer combines notation, size and reader editing with MusicXML import and MIDI and Guitar Pro 7 exports.
 - `allowReaderEditing`: Whether readers can edit this score (default true). The inverse of the `no-reader-editing` attribute, which setting it toggles.
-- `actions`: The toolbar action WebWriter offers: `importMusicXML`, a file picker for `.musicxml`, `.xml` and `.mxl`.
 - `type`: The notation in effect: the `type` attribute when it is a known value, otherwise "standard". Read-only: set the attribute to change it.
 - `size`: The scale in effect: the `size` attribute when it is a known value, otherwise "normal". Read-only: set the attribute to change it.
 
@@ -148,12 +172,11 @@ changes how the same score is drawn. Authors can also import a MusicXML file (`.
 
 **Methods:**
 - `focus(options)`: Focuses the first note or beat when score editing is available, else the play button once the score is ready, else the score surface.
-- `importMusicXML([file])`: Handler of the `importMusicXML` toolbar action: replaces the score with the first MusicXML file (at most 8 MiB). Does nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice when the file cannot be read.
-- `importScoreFile(file)`: `convertFrom` handler for MusicXML (at most 8 MiB). Parses the whole file first and resolves to a function that replaces the score, or to null without a file. Rejects with a localized message when the file cannot be read.
-- `exportMidiFile()`: `convertTo` handler for `audio/midi`: a standard MIDI file named after the score title, with notes, tempo, instruments and repeats. Engraving, lyrics and text are lost. Null while no score is loaded.
-- `exportGuitarProFile()`: `convertTo` handler for `.gp`: a Guitar Pro 7 file named after the score title. Null while no score is loaded.
+- `importMusicXML([file])`: Prepares the first MusicXML file (at most 8 MiB) and returns the function that replaces the score. Does nothing without score editing, or when the score changes while the file is read. Rejects and shows a notice when the file cannot be read.
+- `exportMidiFile()`: Returns a MIDI file with notes, tempo, instruments and repeats, or null while no score is loaded. MIDI omits engraving, lyrics and text.
+- `exportGuitarProFile()`: Returns a Guitar Pro 7 file named after the score title, or null while no score is loaded.
 
-**Editing config:** `label: Music Score` · `importFormats: .musicxml, .mxl, .xml` · `exportFormats: audio/midi, .gp`
+**Editing config:** `label: Music Score`
 
 ## Examples
 Markup from the package's snippets: the most complete example of each widget variant, and one from each snippet. `…` marks a data URL shortened to its media type. Copy the structure and attribute encoding, then replace the content.
@@ -163,31 +186,7 @@ Markup from the package's snippets: the most complete example of each widget var
 
 ```html
 <webwriter-music-score>
-  <script type="application/xml" slot="data" data-music-score=""><!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <work><work-title>Practice phrase</work-title></work>
-  <part-list>
-    <score-part id="P1"><part-name>Piano</part-name><part-abbreviation>Piano</part-abbreviation><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-program>1</midi-program><volume>93.75</volume><pan>0</pan></midi-instrument></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <barline location="left"><repeat direction="forward"/></barline>
-      <attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
-      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>112</per-minute></metronome></direction-type><voice>1</voice><sound tempo="112"/></direction>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><tie type="start"/><voice>1</voice><type>quarter</type><notations><tied type="start"/></notations></note>
-    </measure>
-    <measure number="2">
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/><voice>1</voice><type>quarter</type><notations><tied type="stop"/></notations></note>
-      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
-      <barline location="right"><repeat direction="backward"/></barline>
-    </measure>
-  </part>
-</score-partwise>
-</script>
+  <script type="application/json" slot="data" data-music-score="">{"musicXML":"\u003c!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n\u003cscore-partwise version=\"4.0\">\n  \u003cwork>\u003cwork-title>Practice phrase\u003c/work-title>\u003c/work>\n  \u003cpart-list>\n    \u003cscore-part id=\"P1\">\u003cpart-name>Piano\u003c/part-name>\u003cpart-abbreviation>Piano\u003c/part-abbreviation>\u003cscore-instrument id=\"P1-I1\">\u003cinstrument-name>Piano\u003c/instrument-name>\u003c/score-instrument>\u003cmidi-instrument id=\"P1-I1\">\u003cmidi-program>1\u003c/midi-program>\u003cvolume>93.75\u003c/volume>\u003cpan>0\u003c/pan>\u003c/midi-instrument>\u003c/score-part>\n  \u003c/part-list>\n  \u003cpart id=\"P1\">\n    \u003cmeasure number=\"1\">\n      \u003cbarline location=\"left\">\u003crepeat direction=\"forward\"/>\u003c/barline>\n      \u003cattributes>\u003cdivisions>1\u003c/divisions>\u003ckey>\u003cfifths>0\u003c/fifths>\u003cmode>major\u003c/mode>\u003c/key>\u003ctime>\u003cbeats>4\u003c/beats>\u003cbeat-type>4\u003c/beat-type>\u003c/time>\u003cclef>\u003csign>G\u003c/sign>\u003cline>2\u003c/line>\u003c/clef>\u003c/attributes>\n      \u003cdirection placement=\"above\">\u003cdirection-type>\u003cmetronome>\u003cbeat-unit>quarter\u003c/beat-unit>\u003cper-minute>112\u003c/per-minute>\u003c/metronome>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003csound tempo=\"112\"/>\u003c/direction>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n    \u003c/measure>\n    \u003cmeasure number=\"2\">\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>half\u003c/type>\u003c/note>\n      \u003cbarline location=\"right\">\u003crepeat direction=\"backward\"/>\u003c/barline>\n    \u003c/measure>\n  \u003c/part>\n\u003c/score-partwise>\n"}</script>
   <script type="application/json" slot="data" data-music-score-labels="">{"source":{"title":"Practice phrase","subTitle":"","artist":"","tracks":[{"name":"Piano","shortName":"Piano"}]},"labels":{"title":"Practice phrase","subTitle":"","artist":"","tracks":[{"name":"Piano","shortName":"Piano"}]}}</script>
 </webwriter-music-score>
 ```
@@ -199,72 +198,7 @@ Markup from the package's snippets: the most complete example of each widget var
 
 ```html
 <webwriter-music-score>
-  <script type="application/xml" slot="data" data-music-score=""><!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <work><work-title>Prelude in C major, BWV 846</work-title></work>
-  <identification><creator type="composer">Johann Sebastian Bach</creator></identification>
-  <part-list>
-    <score-part id="P1"><part-name>Piano</part-name><part-abbreviation>Piano</part-abbreviation><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-program>1</midi-program><volume>93.75</volume><pan>0</pan></midi-instrument></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes><divisions>4</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
-      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>60</per-minute></metronome></direction-type><voice>1</voice><staff>1</staff><sound tempo="60"/></direction>
-      <note><rest/><duration>2</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><rest/><duration>2</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <backup><duration>16</duration></backup>
-      <note><rest/><duration>1</duration><voice>5</voice><type>16th</type><staff>2</staff></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><tie type="start"/><voice>5</voice><type>eighth</type><dot/><stem>up</stem><staff>2</staff><notations><tied type="start"/></notations></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><tie type="stop"/><voice>5</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><tied type="stop"/></notations></note>
-      <note><rest/><duration>1</duration><voice>5</voice><type>16th</type><staff>2</staff></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><tie type="start"/><voice>5</voice><type>eighth</type><dot/><stem>up</stem><staff>2</staff><notations><tied type="start"/></notations></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><tie type="stop"/><voice>5</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><tied type="stop"/></notations></note>
-      <backup><duration>16</duration></backup>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>6</voice><type>half</type><stem>down</stem><staff>2</staff></note>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>6</voice><type>half</type><stem>down</stem><staff>2</staff></note>
-    </measure>
-    <measure number="2">
-      <note><rest/><duration>2</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
-      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><rest/><duration>2</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
-      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
-      <backup><duration>16</duration></backup>
-      <note><rest/><duration>1</duration><voice>5</voice><type>16th</type><staff>2</staff></note>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><tie type="start"/><voice>5</voice><type>eighth</type><dot/><stem>up</stem><staff>2</staff><notations><tied type="start"/></notations></note>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><tie type="stop"/><voice>5</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><tied type="stop"/></notations></note>
-      <note><rest/><duration>1</duration><voice>5</voice><type>16th</type><staff>2</staff></note>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><tie type="start"/><voice>5</voice><type>eighth</type><dot/><stem>up</stem><staff>2</staff><notations><tied type="start"/></notations></note>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><tie type="stop"/><voice>5</voice><type>quarter</type><stem>up</stem><staff>2</staff><notations><tied type="stop"/></notations></note>
-      <backup><duration>16</duration></backup>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>6</voice><type>half</type><stem>down</stem><staff>2</staff></note>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>6</voice><type>half</type><stem>down</stem><staff>2</staff></note>
-      <barline location="right"><bar-style>light-heavy</bar-style></barline>
-    </measure>
-  </part>
-</score-partwise>
-</script>
+  <script type="application/json" slot="data" data-music-score="">{"musicXML":"\u003c!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n\u003cscore-partwise version=\"4.0\">\n  \u003cwork>\u003cwork-title>Prelude in C major, BWV 846\u003c/work-title>\u003c/work>\n  \u003cidentification>\u003ccreator type=\"composer\">Johann Sebastian Bach\u003c/creator>\u003c/identification>\n  \u003cpart-list>\n    \u003cscore-part id=\"P1\">\u003cpart-name>Piano\u003c/part-name>\u003cpart-abbreviation>Piano\u003c/part-abbreviation>\u003cscore-instrument id=\"P1-I1\">\u003cinstrument-name>Piano\u003c/instrument-name>\u003c/score-instrument>\u003cmidi-instrument id=\"P1-I1\">\u003cmidi-program>1\u003c/midi-program>\u003cvolume>93.75\u003c/volume>\u003cpan>0\u003c/pan>\u003c/midi-instrument>\u003c/score-part>\n  \u003c/part-list>\n  \u003cpart id=\"P1\">\n    \u003cmeasure number=\"1\">\n      \u003cattributes>\u003cdivisions>4\u003c/divisions>\u003ckey>\u003cfifths>0\u003c/fifths>\u003cmode>major\u003c/mode>\u003c/key>\u003ctime>\u003cbeats>4\u003c/beats>\u003cbeat-type>4\u003c/beat-type>\u003c/time>\u003cstaves>2\u003c/staves>\u003cclef number=\"1\">\u003csign>G\u003c/sign>\u003cline>2\u003c/line>\u003c/clef>\u003cclef number=\"2\">\u003csign>F\u003c/sign>\u003cline>4\u003c/line>\u003c/clef>\u003c/attributes>\n      \u003cdirection placement=\"above\">\u003cdirection-type>\u003cmetronome>\u003cbeat-unit>quarter\u003c/beat-unit>\u003cper-minute>60\u003c/per-minute>\u003c/metronome>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003cstaff>1\u003c/staff>\u003csound tempo=\"60\"/>\u003c/direction>\n      \u003cnote>\u003crest/>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cbackup>\u003cduration>16\u003c/duration>\u003c/backup>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>5\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>3\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>5\u003c/voice>\u003ctype>eighth\u003c/type>\u003cdot/>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>4\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>5\u003c/voice>\u003ctype>quarter\u003c/type>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>5\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>3\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>5\u003c/voice>\u003ctype>eighth\u003c/type>\u003cdot/>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>4\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>5\u003c/voice>\u003ctype>quarter\u003c/type>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cbackup>\u003cduration>16\u003c/duration>\u003c/backup>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>8\u003c/duration>\u003cvoice>6\u003c/voice>\u003ctype>half\u003c/type>\u003cstem>down\u003c/stem>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>8\u003c/duration>\u003cvoice>6\u003c/voice>\u003ctype>half\u003c/type>\u003cstem>down\u003c/stem>\u003cstaff>2\u003c/staff>\u003c/note>\n    \u003c/measure>\n    \u003cmeasure number=\"2\">\n      \u003cnote>\u003crest/>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>A\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>A\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>A\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>A\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>5\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>1\u003c/staff>\u003c/note>\n      \u003cbackup>\u003cduration>16\u003c/duration>\u003c/backup>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>5\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>3\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>5\u003c/voice>\u003ctype>eighth\u003c/type>\u003cdot/>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>4\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>5\u003c/voice>\u003ctype>quarter\u003c/type>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>5\u003c/voice>\u003ctype>16th\u003c/type>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>3\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>5\u003c/voice>\u003ctype>eighth\u003c/type>\u003cdot/>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>4\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>5\u003c/voice>\u003ctype>quarter\u003c/type>\u003cstem>up\u003c/stem>\u003cstaff>2\u003c/staff>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cbackup>\u003cduration>16\u003c/duration>\u003c/backup>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>8\u003c/duration>\u003cvoice>6\u003c/voice>\u003ctype>half\u003c/type>\u003cstem>down\u003c/stem>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>8\u003c/duration>\u003cvoice>6\u003c/voice>\u003ctype>half\u003c/type>\u003cstem>down\u003c/stem>\u003cstaff>2\u003c/staff>\u003c/note>\n      \u003cbarline location=\"right\">\u003cbar-style>light-heavy\u003c/bar-style>\u003c/barline>\n    \u003c/measure>\n  \u003c/part>\n\u003c/score-partwise>\n"}</script>
   <script type="application/json" slot="data" data-music-score-labels="">{"source":{"title":"Prelude in C major, BWV 846","subTitle":"","artist":"Johann Sebastian Bach","tracks":[{"name":"Piano","shortName":"Piano"}]},"labels":{"title":"Prelude in C major, BWV 846","subTitle":"","artist":"Johann Sebastian Bach","tracks":[{"name":"Piano","shortName":"Piano"}]}}</script>
 </webwriter-music-score>
 ```
@@ -276,31 +210,7 @@ Markup from the package's snippets: the most complete example of each widget var
 
 ```html
 <webwriter-music-score type="guitar-tab">
-  <script type="application/xml" slot="data" data-music-score=""><!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <work><work-title>Guitar phrase</work-title></work>
-  <part-list>
-    <score-part id="P1"><part-name>Guitar</part-name><part-abbreviation>Guitar</part-abbreviation><score-instrument id="P1-I1"><instrument-name>Guitar</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-program>26</midi-program><volume>93.75</volume><pan>0</pan></midi-instrument></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef><staff-details><staff-lines>6</staff-lines><staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning><staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning><staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning></staff-details><transpose><chromatic>0</chromatic><octave-change>-1</octave-change></transpose></attributes>
-      <direction placement="above"><direction-type><metronome print-object="no"><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type><voice>1</voice><sound tempo="120"/></direction>
-      <direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice></direction>
-      <note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>6</string><fret>0</fret></technical></notations></note>
-      <note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>6</string><fret>2</fret></technical></notations></note>
-      <note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>5</string><fret>2</fret></technical></notations></note>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>4</string><fret>0</fret></technical></notations></note>
-    </measure>
-    <measure number="2">
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>4</string><fret>2</fret></technical></notations></note>
-      <note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>5</string><fret>2</fret></technical></notations></note>
-      <note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>6</string><fret>2</fret></technical></notations></note>
-      <note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notations><technical><string>6</string><fret>0</fret></technical></notations></note>
-    </measure>
-  </part>
-</score-partwise>
-</script>
+  <script type="application/json" slot="data" data-music-score="">{"musicXML":"\u003c!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n\u003cscore-partwise version=\"4.0\">\n  \u003cwork>\u003cwork-title>Guitar phrase\u003c/work-title>\u003c/work>\n  \u003cpart-list>\n    \u003cscore-part id=\"P1\">\u003cpart-name>Guitar\u003c/part-name>\u003cpart-abbreviation>Guitar\u003c/part-abbreviation>\u003cscore-instrument id=\"P1-I1\">\u003cinstrument-name>Guitar\u003c/instrument-name>\u003c/score-instrument>\u003cmidi-instrument id=\"P1-I1\">\u003cmidi-program>26\u003c/midi-program>\u003cvolume>93.75\u003c/volume>\u003cpan>0\u003c/pan>\u003c/midi-instrument>\u003c/score-part>\n  \u003c/part-list>\n  \u003cpart id=\"P1\">\n    \u003cmeasure number=\"1\">\n      \u003cattributes>\u003cdivisions>1\u003c/divisions>\u003ckey>\u003cfifths>0\u003c/fifths>\u003cmode>major\u003c/mode>\u003c/key>\u003ctime>\u003cbeats>4\u003c/beats>\u003cbeat-type>4\u003c/beat-type>\u003c/time>\u003cclef>\u003csign>G\u003c/sign>\u003cline>2\u003c/line>\u003c/clef>\u003cstaff-details>\u003cstaff-lines>6\u003c/staff-lines>\u003cstaff-tuning line=\"6\">\u003ctuning-step>E\u003c/tuning-step>\u003ctuning-octave>4\u003c/tuning-octave>\u003c/staff-tuning>\u003cstaff-tuning line=\"5\">\u003ctuning-step>B\u003c/tuning-step>\u003ctuning-octave>3\u003c/tuning-octave>\u003c/staff-tuning>\u003cstaff-tuning line=\"4\">\u003ctuning-step>G\u003c/tuning-step>\u003ctuning-octave>3\u003c/tuning-octave>\u003c/staff-tuning>\u003cstaff-tuning line=\"3\">\u003ctuning-step>D\u003c/tuning-step>\u003ctuning-octave>3\u003c/tuning-octave>\u003c/staff-tuning>\u003cstaff-tuning line=\"2\">\u003ctuning-step>A\u003c/tuning-step>\u003ctuning-octave>2\u003c/tuning-octave>\u003c/staff-tuning>\u003cstaff-tuning line=\"1\">\u003ctuning-step>E\u003c/tuning-step>\u003ctuning-octave>2\u003c/tuning-octave>\u003c/staff-tuning>\u003c/staff-details>\u003ctranspose>\u003cchromatic>0\u003c/chromatic>\u003coctave-change>-1\u003c/octave-change>\u003c/transpose>\u003c/attributes>\n      \u003cdirection placement=\"above\">\u003cdirection-type>\u003cmetronome print-object=\"no\">\u003cbeat-unit>quarter\u003c/beat-unit>\u003cper-minute>120\u003c/per-minute>\u003c/metronome>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003csound tempo=\"120\"/>\u003c/direction>\n      \u003cdirection placement=\"below\">\u003cdirection-type>\u003cdynamics>\u003cf/>\u003c/dynamics>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003c/direction>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>6\u003c/string>\u003cfret>0\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003calter>1\u003c/alter>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>6\u003c/string>\u003cfret>2\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>B\u003c/step>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>5\u003c/string>\u003cfret>2\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>D\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>4\u003c/string>\u003cfret>0\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n    \u003c/measure>\n    \u003cmeasure number=\"2\">\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>4\u003c/string>\u003cfret>2\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>B\u003c/step>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>5\u003c/string>\u003cfret>2\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003calter>1\u003c/alter>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>6\u003c/string>\u003cfret>2\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>3\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctechnical>\u003cstring>6\u003c/string>\u003cfret>0\u003c/fret>\u003c/technical>\u003c/notations>\u003c/note>\n    \u003c/measure>\n  \u003c/part>\n\u003c/score-partwise>\n"}</script>
   <script type="application/json" slot="data" data-music-score-labels="">{"source":{"title":"Guitar phrase","subTitle":"","artist":"","tracks":[{"name":"Guitar","shortName":"Guitar"}]},"labels":{"title":"Guitar phrase","subTitle":"","artist":"","tracks":[{"name":"Guitar","shortName":"Guitar"}]}}</script>
 </webwriter-music-score>
 ```
@@ -312,30 +222,7 @@ Markup from the package's snippets: the most complete example of each widget var
 
 ```html
 <webwriter-music-score type="drum-tab">
-  <script type="application/xml" slot="data" data-music-score=""><!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <work><work-title>Drum groove</work-title></work>
-  <part-list>
-    <score-part id="P1"><part-name>Drums</part-name><part-abbreviation>Drums</part-abbreviation><score-instrument id="P1-I1"><instrument-name>Drums</instrument-name></score-instrument><score-instrument id="P1-X1"><instrument-name>Acoustic Kick Drum</instrument-name></score-instrument><score-instrument id="P1-X2"><instrument-name>Charley</instrument-name></score-instrument><score-instrument id="P1-X3"><instrument-name>Snare</instrument-name></score-instrument><score-instrument id="P1-X4"><instrument-name>Charley</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-program>1</midi-program><volume>93.75</volume><pan>0</pan></midi-instrument><midi-instrument id="P1-X1"><midi-unpitched>36</midi-unpitched></midi-instrument><midi-instrument id="P1-X2"><midi-unpitched>43</midi-unpitched></midi-instrument><midi-instrument id="P1-X3"><midi-unpitched>39</midi-unpitched></midi-instrument><midi-instrument id="P1-X4"><midi-unpitched>47</midi-unpitched></midi-instrument></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes><divisions>2</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>
-      <direction placement="above"><direction-type><metronome print-object="no"><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type><voice>1</voice><sound tempo="120"/></direction>
-      <direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice></direction>
-      <note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><instrument id="P1-X1"/><voice>1</voice><type>eighth</type><notehead>normal</notehead></note>
-      <note><chord/><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X2"/><voice>1</voice><type>eighth</type><notehead>x</notehead></note>
-      <note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X2"/><voice>1</voice><type>eighth</type><notehead>x</notehead></note>
-      <note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X3"/><voice>1</voice><type>eighth</type><notehead>normal</notehead></note>
-      <note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X2"/><voice>1</voice><type>eighth</type><notehead>x</notehead></note>
-      <note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><instrument id="P1-X1"/><voice>1</voice><type>eighth</type><notehead>normal</notehead></note>
-      <note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X2"/><voice>1</voice><type>eighth</type><notehead>x</notehead></note>
-      <note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X3"/><voice>1</voice><type>eighth</type><notehead>normal</notehead></note>
-      <note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><instrument id="P1-X4"/><voice>1</voice><type>eighth</type><notehead>circle-x</notehead></note>
-    </measure>
-  </part>
-</score-partwise>
-</script>
+  <script type="application/json" slot="data" data-music-score="">{"musicXML":"\u003c!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n\u003cscore-partwise version=\"4.0\">\n  \u003cwork>\u003cwork-title>Drum groove\u003c/work-title>\u003c/work>\n  \u003cpart-list>\n    \u003cscore-part id=\"P1\">\u003cpart-name>Drums\u003c/part-name>\u003cpart-abbreviation>Drums\u003c/part-abbreviation>\u003cscore-instrument id=\"P1-I1\">\u003cinstrument-name>Drums\u003c/instrument-name>\u003c/score-instrument>\u003cscore-instrument id=\"P1-X1\">\u003cinstrument-name>Acoustic Kick Drum\u003c/instrument-name>\u003c/score-instrument>\u003cscore-instrument id=\"P1-X2\">\u003cinstrument-name>Charley\u003c/instrument-name>\u003c/score-instrument>\u003cscore-instrument id=\"P1-X3\">\u003cinstrument-name>Snare\u003c/instrument-name>\u003c/score-instrument>\u003cscore-instrument id=\"P1-X4\">\u003cinstrument-name>Charley\u003c/instrument-name>\u003c/score-instrument>\u003cmidi-instrument id=\"P1-I1\">\u003cmidi-program>1\u003c/midi-program>\u003cvolume>93.75\u003c/volume>\u003cpan>0\u003c/pan>\u003c/midi-instrument>\u003cmidi-instrument id=\"P1-X1\">\u003cmidi-unpitched>36\u003c/midi-unpitched>\u003c/midi-instrument>\u003cmidi-instrument id=\"P1-X2\">\u003cmidi-unpitched>43\u003c/midi-unpitched>\u003c/midi-instrument>\u003cmidi-instrument id=\"P1-X3\">\u003cmidi-unpitched>39\u003c/midi-unpitched>\u003c/midi-instrument>\u003cmidi-instrument id=\"P1-X4\">\u003cmidi-unpitched>47\u003c/midi-unpitched>\u003c/midi-instrument>\u003c/score-part>\n  \u003c/part-list>\n  \u003cpart id=\"P1\">\n    \u003cmeasure number=\"1\">\n      \u003cattributes>\u003cdivisions>2\u003c/divisions>\u003ckey>\u003cfifths>0\u003c/fifths>\u003cmode>major\u003c/mode>\u003c/key>\u003ctime>\u003cbeats>4\u003c/beats>\u003cbeat-type>4\u003c/beat-type>\u003c/time>\u003cclef>\u003csign>percussion\u003c/sign>\u003c/clef>\u003c/attributes>\n      \u003cdirection placement=\"above\">\u003cdirection-type>\u003cmetronome print-object=\"no\">\u003cbeat-unit>quarter\u003c/beat-unit>\u003cper-minute>120\u003c/per-minute>\u003c/metronome>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003csound tempo=\"120\"/>\u003c/direction>\n      \u003cdirection placement=\"below\">\u003cdirection-type>\u003cdynamics>\u003cf/>\u003c/dynamics>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003c/direction>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>E\u003c/display-step>\u003cdisplay-octave>4\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X1\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>normal\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cchord/>\u003cunpitched>\u003cdisplay-step>G\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X2\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>x\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>G\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X2\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>x\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>C\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X3\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>normal\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>G\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X2\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>x\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>E\u003c/display-step>\u003cdisplay-octave>4\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X1\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>normal\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>G\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X2\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>x\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>C\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X3\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>normal\u003c/notehead>\u003c/note>\n      \u003cnote>\u003cunpitched>\u003cdisplay-step>G\u003c/display-step>\u003cdisplay-octave>5\u003c/display-octave>\u003c/unpitched>\u003cduration>1\u003c/duration>\u003cinstrument id=\"P1-X4\"/>\u003cvoice>1\u003c/voice>\u003ctype>eighth\u003c/type>\u003cnotehead>circle-x\u003c/notehead>\u003c/note>\n    \u003c/measure>\n  \u003c/part>\n\u003c/score-partwise>\n"}</script>
   <script type="application/json" slot="data" data-music-score-labels="">{"source":{"title":"Drum groove","subTitle":"","artist":"","tracks":[{"name":"Drums","shortName":"Drums"}]},"labels":{"title":"Drum groove","subTitle":"","artist":"","tracks":[{"name":"Drums","shortName":"Drums"}]}}</script>
 </webwriter-music-score>
 ```
@@ -347,31 +234,7 @@ Markup from the package's snippets: the most complete example of each widget var
 
 ```html
 <webwriter-music-score type="jianpu">
-  <script type="application/xml" slot="data" data-music-score=""><!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <work><work-title>Practice phrase</work-title></work>
-  <part-list>
-    <score-part id="P1"><part-name>Piano</part-name><part-abbreviation>Piano</part-abbreviation><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-program>1</midi-program><volume>93.75</volume><pan>0</pan></midi-instrument></score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <barline location="left"><repeat direction="forward"/></barline>
-      <attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
-      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>112</per-minute></metronome></direction-type><voice>1</voice><sound tempo="112"/></direction>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><tie type="start"/><voice>1</voice><type>quarter</type><notations><tied type="start"/></notations></note>
-    </measure>
-    <measure number="2">
-      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><tie type="stop"/><voice>1</voice><type>quarter</type><notations><tied type="stop"/></notations></note>
-      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
-      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
-      <barline location="right"><repeat direction="backward"/></barline>
-    </measure>
-  </part>
-</score-partwise>
-</script>
+  <script type="application/json" slot="data" data-music-score="">{"musicXML":"\u003c!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n\u003cscore-partwise version=\"4.0\">\n  \u003cwork>\u003cwork-title>Practice phrase\u003c/work-title>\u003c/work>\n  \u003cpart-list>\n    \u003cscore-part id=\"P1\">\u003cpart-name>Piano\u003c/part-name>\u003cpart-abbreviation>Piano\u003c/part-abbreviation>\u003cscore-instrument id=\"P1-I1\">\u003cinstrument-name>Piano\u003c/instrument-name>\u003c/score-instrument>\u003cmidi-instrument id=\"P1-I1\">\u003cmidi-program>1\u003c/midi-program>\u003cvolume>93.75\u003c/volume>\u003cpan>0\u003c/pan>\u003c/midi-instrument>\u003c/score-part>\n  \u003c/part-list>\n  \u003cpart id=\"P1\">\n    \u003cmeasure number=\"1\">\n      \u003cbarline location=\"left\">\u003crepeat direction=\"forward\"/>\u003c/barline>\n      \u003cattributes>\u003cdivisions>1\u003c/divisions>\u003ckey>\u003cfifths>0\u003c/fifths>\u003cmode>major\u003c/mode>\u003c/key>\u003ctime>\u003cbeats>4\u003c/beats>\u003cbeat-type>4\u003c/beat-type>\u003c/time>\u003cclef>\u003csign>G\u003c/sign>\u003cline>2\u003c/line>\u003c/clef>\u003c/attributes>\n      \u003cdirection placement=\"above\">\u003cdirection-type>\u003cmetronome>\u003cbeat-unit>quarter\u003c/beat-unit>\u003cper-minute>112\u003c/per-minute>\u003c/metronome>\u003c/direction-type>\u003cvoice>1\u003c/voice>\u003csound tempo=\"112\"/>\u003c/direction>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003crest/>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>E\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003ctie type=\"start\"/>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctied type=\"start\"/>\u003c/notations>\u003c/note>\n    \u003c/measure>\n    \u003cmeasure number=\"2\">\n      \u003cnote>\u003cpitch>\u003cstep>G\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003ctie type=\"stop\"/>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003cnotations>\u003ctied type=\"stop\"/>\u003c/notations>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>F\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>1\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>quarter\u003c/type>\u003c/note>\n      \u003cnote>\u003cpitch>\u003cstep>C\u003c/step>\u003coctave>4\u003c/octave>\u003c/pitch>\u003cduration>2\u003c/duration>\u003cvoice>1\u003c/voice>\u003ctype>half\u003c/type>\u003c/note>\n      \u003cbarline location=\"right\">\u003crepeat direction=\"backward\"/>\u003c/barline>\n    \u003c/measure>\n  \u003c/part>\n\u003c/score-partwise>\n"}</script>
   <script type="application/json" slot="data" data-music-score-labels="">{"source":{"title":"Practice phrase","subTitle":"","artist":"","tracks":[{"name":"Piano","shortName":"Piano"}]},"labels":{"title":"Practice phrase","subTitle":"","artist":"","tracks":[{"name":"Piano","shortName":"Piano"}]}}</script>
 </webwriter-music-score>
 ```
@@ -385,4 +248,4 @@ Examples and templates that WebWriter inserts as they are: Practice phrase (`@we
 <!-- webwriter:reference:end -->
 
 ---
-*Generated with @webwriter/build@1.16.0*
+*Generated with @webwriter/build@2.0.0*

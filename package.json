@@ -1,6 +1,6 @@
 {
   "name": "@webwriter/music-score",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Import, edit, and play scores in a WebWriter document.",
   "license": "MIT",
   "type": "module",
@@ -23,8 +23,6 @@
     "widget-themeable",
     "widget-printable",
     "widget-stateful",
-    "widget-configurable",
-    "widget-testable",
     "music",
     "notation",
     "musicxml",
@@ -300,16 +298,7 @@
         "sw": "Partitura ya Muziki",
         "ha": "Rubutun Kiɗa",
         "af": "Partituur"
-      },
-      "importFormats": [
-        ".musicxml",
-        ".mxl",
-        ".xml"
-      ],
-      "exportFormats": [
-        "audio/midi",
-        ".gp"
-      ]
+      }
     },
     "./snippets/practice-phrase": {
       "label": {
@@ -1024,13 +1013,13 @@
   },
   "dependencies": {
     "@tabler/icons": "^3.53.0",
-    "@webwriter/widget": "^1.6.0"
+    "@webwriter/widget": "^2.0.0"
   },
   "devDependencies": {
     "@coderline/alphatab": "1.9.0",
     "@types/chai": "^5.2.3",
     "@types/mocha": "^10.0.10",
-    "@webwriter/build": "^1.15.0",
+    "@webwriter/build": "^2.0.0",
     "chai": "^6.3.0",
     "mocha": "^12.0.3",
     "typescript": "^7.0.2"
